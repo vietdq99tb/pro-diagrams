@@ -123,26 +123,40 @@ RULE_CATEGORIES = {
 }
 
 _ALLOWED_CHARTS_CACHE = None
+_ALLOWED_LINE_CHARTS_CACHE = None
 
 
 def _load_allowed_charts():
-    """Load ISO 5807:1985 §11 allowed chart types per symbol from data/iso5807-shapes.json."""
-    global _ALLOWED_CHARTS_CACHE
+    """Load ISO 5807:1985 §11 allowed chart types per node symbol from data/iso5807-shapes.json."""
+    global _ALLOWED_CHARTS_CACHE, _ALLOWED_LINE_CHARTS_CACHE
     if _ALLOWED_CHARTS_CACHE is not None:
         return _ALLOWED_CHARTS_CACHE
     shapes_path = os.path.join(os.path.dirname(HERE), "data", "iso5807-shapes.json")
-    mapping = {}
+    sym_map = {}
+    line_map = {}
     try:
         with open(shapes_path, encoding="utf-8") as fh:
             data = json.load(fh)
         for sym_key, info in (data.get("symbols") or {}).items():
             charts = info.get("allowed_charts")
             if isinstance(charts, list):
-                mapping[sym_key] = list(charts)
+                sym_map[sym_key] = list(charts)
+        for line_key, info in (data.get("line_symbols") or {}).items():
+            charts = info.get("allowed_charts")
+            if isinstance(charts, list):
+                line_map[line_key] = list(charts)
     except OSError:
         pass
-    _ALLOWED_CHARTS_CACHE = mapping
-    return mapping
+    _ALLOWED_CHARTS_CACHE = sym_map
+    _ALLOWED_LINE_CHARTS_CACHE = line_map
+    return sym_map
+
+
+def _load_allowed_line_charts():
+    """Load ISO 5807:1985 §11 allowed chart types per line symbol from data/iso5807-shapes.json."""
+    if _ALLOWED_LINE_CHARTS_CACHE is None:
+        _load_allowed_charts()
+    return _ALLOWED_LINE_CHARTS_CACHE or {}
 
 
 _REF_PAGE_RE = re.compile(
@@ -322,17 +336,8 @@ def _extract_ref_page(style, annot_texts):
 
 
 def _resolve_edge_flow(style, src, tgt):
-    """Derive effective (flow_src, flow_tgt, is_bidi) from startArrow and endArrow."""
-    sa = (_style_val(style, "startArrow") or "none").lower()
-    ea = (_style_val(style, "endArrow") or "block").lower()
-    has_start = sa not in ("", "none")
-    has_end = ea not in ("", "none")
-    if has_start and has_end:
-        return src, tgt, True
-    if has_start and not has_end:
-        # Arrow tip is at source -> visual & semantic flow runs from target into source
-        return tgt, src, False
-    return src, tgt, False
+    """Derive effective (flow_src, flow_tgt, is_bidi) via shared validate.resolve_edge_flow."""
+    return base_val.resolve_edge_flow(style, src, tgt)
 
 
 def _extract_loop_start_id(style, lbl):
@@ -428,11 +433,7 @@ def _parse_page_data(page, page_idx, requested_type="auto"):
             if annotations[tgt]:
                 node_annot_texts[src].append(annotations[tgt])
             continue
-        sa_low = (_style_val(st, "startArrow") or "none").lower()
-        ea_low = (_style_val(st, "endArrow") or "block").lower()
-        if src in annotations or tgt in annotations or (
-            "dashed=1" in st and sa_low in ("", "none") and ea_low in ("", "none") and "isoLine=" not in st
-        ):
+        if src in annotations or tgt in annotations or base_val.is_undirected_dashed_edge(st):
             continue
         lbl = _clean_text(c.get("value")) or child_edge_labels.get(eid, "")
         if src in flow_nodes and tgt in flow_nodes:
@@ -779,69 +780,26 @@ def check_iso5807_document(pages, diagram_type="auto"):
                             page_name=pname,
                         ))
 
-        # 2d. E-ISO-LOOP-PAIR (ISO 5807:1985 §9.2.2.6): per-ID matching of Loop Limit Start & End
-        loop_starts = [
-            (nid, st, lbl) for nid, (_, k, st, lbl) in flow_nodes.items() if k == "loop_limit_start"
-        ]
-        loop_ends = [
-            (nid, st, lbl) for nid, (_, k, st, lbl) in flow_nodes.items() if k == "loop_limit_end"
-        ]
-        if loop_starts or loop_ends:
-            unmatched_starts = Counter()
-            start_nodes_by_id = defaultdict(list)
-            for nid, st, lbl in loop_starts:
-                lid, _ = _extract_loop_start_id(st, lbl)
-                if not lid:
-                    all_errors.append(_iso_diag(
-                        "E-ISO-LOOP-PAIR", "error", nid,
-                        f"loop_limit_start {nid!r} has no loop identifier (ISO 5807:1985 §9.2.2.6)",
-                        "set 'loop_id' in JSON or place the loop identifier on the first line of the symbol label",
-                        page_name=pname,
-                    ))
-                else:
-                    unmatched_starts[lid] += 1
-                    start_nodes_by_id[lid].append(nid)
-
-            unmatched_ends = []
-            for nid, st, lbl in loop_ends:
-                cands, is_explicit = _extract_loop_end_candidates(st, lbl)
-                if not cands:
-                    all_errors.append(_iso_diag(
-                        "E-ISO-LOOP-PAIR", "error", nid,
-                        f"loop_limit_end {nid!r} has no loop identifier (ISO 5807:1985 §9.2.2.6)",
-                        "set 'loop_id' in JSON or place the matching loop identifier on the first/last line of the label",
-                        page_name=pname,
-                    ))
-                    continue
-                matched_id = None
-                for cand in cands:
-                    if unmatched_starts.get(cand, 0) > 0:
-                        matched_id = cand
-                        unmatched_starts[cand] -= 1
-                        break
-                if matched_id is None:
-                    unmatched_ends.append((nid, cands[0] if is_explicit else cands[-1]))
-
-            remaining_starts = [(lid, cnt) for lid, cnt in unmatched_starts.items() if cnt > 0]
-            if remaining_starts or unmatched_ends:
-                start_desc = ", ".join(f"{lid!r} (x{cnt})" for lid, cnt in remaining_starts) or "none"
-                end_desc = ", ".join(f"{nid}:{lid!r}" for nid, lid in unmatched_ends) or "none"
-                bad_subj = ",".join(
-                    [nid for lid, _ in remaining_starts for nid in start_nodes_by_id[lid]]
-                    + [nid for nid, _ in unmatched_ends]
-                )
+        # 2d. ISO 5807:1985 §11 line_symbols allowlist (E-ISO-SYMBOL-CHART) & Control Transfer label check (§9.3.2.1)
+        allowed_line_charts_map = _load_allowed_line_charts()
+        for eid, src, tgt, elbl, edge_cell, st, is_bidi in flow_edges:
+            explicit_line = (_style_val(st, "isoLine") or "").lower()
+            if explicit_line:
+                line_kind = explicit_line
+            elif "dashed=1" in st.lower():
+                line_kind = "dashed"
+            else:
+                line_kind = "flow"
+            if line_kind in allowed_line_charts_map and chart_key_s11 not in allowed_line_charts_map[line_kind]:
+                allowed_list = ", ".join(allowed_line_charts_map[line_kind])
                 all_errors.append(_iso_diag(
-                    "E-ISO-LOOP-PAIR", "error", bad_subj or pname,
-                    f"mismatched ISO 5807:1985 §9.2.2.6 Loop Limit identifier pair(s): "
-                    f"unmatched start(s)=[{start_desc}], unmatched end(s)=[{end_desc}]",
-                    "ensure every loop_limit_start and loop_limit_end pair shares the exact same 'loop_id' "
-                    "(or matching identifier line per §9.2.2.6)",
+                    "E-ISO-SYMBOL-CHART", "error", eid,
+                    f"line symbol {line_kind!r} on edge {eid!r} ({src!r} -> {tgt!r}) is not permitted in "
+                    f"ISO 5807:1985 {dtype!r} per §11 (allowed chart types: {allowed_list})",
+                    f"use a standard flowline ('flow') in {dtype!r} or switch diagram type to one of: {allowed_list}",
                     page_name=pname,
                 ))
-
-        # 2e. Control transfer label check (ISO 5807:1985 §9.3.2.1)
-        for eid, src, tgt, elbl, edge_cell, st, is_bidi in flow_edges:
-            if (_style_val(st, "isoLine") or "").lower() == "control_transfer" and not elbl.strip():
+            if explicit_line == "control_transfer" and not elbl.strip():
                 all_warns.append(_iso_diag(
                     "W-ISO-CONTROL-TRANSFER", "warning", eid,
                     f"control transfer edge {eid!r} ({src!r} -> {tgt!r}) has no transfer code label "
@@ -1003,7 +961,7 @@ def check_iso5807_document(pages, diagram_type="auto"):
             all_errors.append(_iso_diag(
                 "E-ISO-RESOURCES", "error", first_pname,
                 "system-resources chart must show both processing unit(s) and data/storage unit(s) (ISO 5807:1985 §8)",
-                "include at least one process/manual_operation unit connected to data/storage/device symbols",
+                "include at least one process unit connected to data/storage/device symbols",
                 page_name=first_pname,
             ))
         else:
@@ -1109,24 +1067,83 @@ def check_iso5807_document(pages, diagram_type="auto"):
                         page_name=pname,
                     ))
 
-    # 5. Loop Limit directed ordering & LIFO nesting validation (ISO 5807:1985 §9.2.2.6)
+    # 5. Document-wide Loop Limit per-ID pairing, directed ordering & LIFO nesting (ISO 5807:1985 §9.2.2.6)
+    #    Runs across ALL pages after cross-page connector bridging so loops spanning two pages pair cleanly.
     loop_start_id_at = {}     # (p_idx, nid) -> (lid, page_name)
     loop_end_cands_at = {}    # (p_idx, nid) -> (cands, page_name)
     ends_by_cand = defaultdict(set)
+    doc_loop_starts = []      # (p_idx, nid, pname, st, lbl)
+    doc_loop_ends = []        # (p_idx, nid, pname, st, lbl)
     for p in non_empty_pages:
         p_idx = p["page_idx"]
         pname = p["page_name"]
         for nid, (_, kind, st, lbl) in p["flow_nodes"].items():
             if kind == "loop_limit_start":
-                lid, _ = _extract_loop_start_id(st, lbl)
-                if lid:
-                    loop_start_id_at[(p_idx, nid)] = (lid, pname)
+                doc_loop_starts.append((p_idx, nid, pname, st, lbl))
             elif kind == "loop_limit_end":
-                cands, _ = _extract_loop_end_candidates(st, lbl)
-                if cands:
-                    loop_end_cands_at[(p_idx, nid)] = (cands, pname)
-                    for cand in cands:
-                        ends_by_cand[cand].add((p_idx, nid))
+                doc_loop_ends.append((p_idx, nid, pname, st, lbl))
+
+    if doc_loop_starts or doc_loop_ends:
+        unmatched_starts = Counter()
+        start_nodes_by_id = defaultdict(list)  # lid -> [(nid, pname)]
+        for p_idx, nid, pname, st, lbl in doc_loop_starts:
+            lid, _ = _extract_loop_start_id(st, lbl)
+            if not lid:
+                all_errors.append(_iso_diag(
+                    "E-ISO-LOOP-PAIR", "error", nid,
+                    f"loop_limit_start {nid!r} has no loop identifier (ISO 5807:1985 §9.2.2.6)",
+                    "set 'loop_id' in JSON or place the loop identifier on the first line of the symbol label",
+                    page_name=pname,
+                ))
+            else:
+                loop_start_id_at[(p_idx, nid)] = (lid, pname)
+                unmatched_starts[lid] += 1
+                start_nodes_by_id[lid].append((nid, pname))
+
+        unmatched_ends = []  # [(nid, lid_disp, pname)]
+        for p_idx, nid, pname, st, lbl in doc_loop_ends:
+            cands, is_explicit = _extract_loop_end_candidates(st, lbl)
+            if not cands:
+                all_errors.append(_iso_diag(
+                    "E-ISO-LOOP-PAIR", "error", nid,
+                    f"loop_limit_end {nid!r} has no loop identifier (ISO 5807:1985 §9.2.2.6)",
+                    "set 'loop_id' in JSON or place the matching loop identifier on the first/last line of the label",
+                    page_name=pname,
+                ))
+                continue
+            loop_end_cands_at[(p_idx, nid)] = (cands, pname)
+            for cand in cands:
+                ends_by_cand[cand].add((p_idx, nid))
+            matched_id = None
+            for cand in cands:
+                if unmatched_starts.get(cand, 0) > 0:
+                    matched_id = cand
+                    unmatched_starts[cand] -= 1
+                    break
+            if matched_id is None:
+                unmatched_ends.append((nid, cands[0] if is_explicit else cands[-1], pname))
+
+        remaining_starts = [(lid, cnt) for lid, cnt in unmatched_starts.items() if cnt > 0]
+        if remaining_starts or unmatched_ends:
+            start_desc = ", ".join(f"{lid!r} (x{cnt})" for lid, cnt in remaining_starts) or "none"
+            end_desc = ", ".join(f"{nid}:{lid!r}" for nid, lid, _ in unmatched_ends) or "none"
+            bad_subj = ",".join(
+                [nid for lid, _ in remaining_starts for nid, _ in start_nodes_by_id[lid]]
+                + [nid for nid, _, _ in unmatched_ends]
+            )
+            err_page = (
+                start_nodes_by_id[remaining_starts[0][0]][0][1]
+                if remaining_starts
+                else unmatched_ends[0][2]
+            )
+            all_errors.append(_iso_diag(
+                "E-ISO-LOOP-PAIR", "error", bad_subj or first_pname,
+                f"mismatched ISO 5807:1985 §9.2.2.6 Loop Limit identifier pair(s): "
+                f"unmatched start(s)=[{start_desc}], unmatched end(s)=[{end_desc}]",
+                "ensure every loop_limit_start and loop_limit_end pair shares the exact same 'loop_id' "
+                "(or matching identifier line per §9.2.2.6)",
+                page_name=err_page,
+            ))
 
     if loop_start_id_at or loop_end_cands_at:
         reported_loop_order = set()

@@ -93,6 +93,42 @@ def is_decision(cell):
             or "shape=mxgraph.flowchart.decision" in st)
 
 
+def resolve_edge_flow(style, src, tgt):
+    """Derive effective directed flow ``(flow_src, flow_tgt, is_bidi)`` from draw.io arrows.
+
+    Draw.io defaults to ``startArrow=none`` and ``endArrow=block`` (classic) when omitted.
+    - ``startArrow != none`` and ``endArrow != none`` -> bidirectional ``(src, tgt, True)``
+    - ``startArrow != none`` and ``endArrow == none`` -> reversed flow ``(tgt, src, False)``
+    - otherwise -> standard forward flow ``(src, tgt, False)``
+    """
+    st = style or ""
+    m_sa = re.search(r"(?:^|;)\s*startArrow=([^;]*)", st, flags=re.IGNORECASE)
+    m_ea = re.search(r"(?:^|;)\s*endArrow=([^;]*)", st, flags=re.IGNORECASE)
+    sa = m_sa.group(1).strip().lower() if m_sa else "none"
+    ea = m_ea.group(1).strip().lower() if m_ea else "block"
+    has_start = sa not in ("", "none")
+    has_end = ea not in ("", "none")
+    if has_start and has_end:
+        return src, tgt, True
+    if has_start and not has_end:
+        return tgt, src, False
+    return src, tgt, False
+
+
+def is_undirected_dashed_edge(style):
+    """True for dashed annotation/callout lines with no arrowheads and no explicit isoLine role."""
+    st = style or ""
+    if "dashed=1" not in st.lower():
+        return False
+    if re.search(r"(?:^|;)\s*isoLine=", st, flags=re.IGNORECASE):
+        return False
+    m_sa = re.search(r"(?:^|;)\s*startArrow=([^;]*)", st, flags=re.IGNORECASE)
+    m_ea = re.search(r"(?:^|;)\s*endArrow=([^;]*)", st, flags=re.IGNORECASE)
+    sa = m_sa.group(1).strip().lower() if m_sa else "none"
+    ea = m_ea.group(1).strip().lower() if m_ea else "block"
+    return sa in ("", "none") and ea in ("", "none")
+
+
 def overlap(a, b):
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
@@ -397,21 +433,12 @@ def check_page(diagram):
         # An edge with no target attribute is not an exit: the branch goes
         # nowhere, and E-DANGLING-END only flags nonexistent target ids.
         if c.get("edge") == "1" and c.get("source") and c.get("target"):
-            src, tgt = c.get("source"), c.get("target")
-            st_low = (c.get("style") or "").lower()
-            m_sa = re.search(r"(?:^|;)\s*startarrow=([^;]*)", st_low)
-            m_ea = re.search(r"(?:^|;)\s*endarrow=([^;]*)", st_low)
-            sa = m_sa.group(1).strip() if m_sa else "none"
-            ea = m_ea.group(1).strip() if m_ea else "block"
-            has_start = sa not in ("", "none")
-            has_end = ea not in ("", "none")
-            if has_start and not has_end:
-                out_edges.setdefault(tgt, set()).add(src)
-            elif has_start and has_end:
-                out_edges.setdefault(src, set()).add(tgt)
-                out_edges.setdefault(tgt, set()).add(src)
-            else:
-                out_edges.setdefault(src, set()).add(tgt)
+            fsrc, ftgt, is_bidi = resolve_edge_flow(
+                c.get("style") or "", c.get("source"), c.get("target")
+            )
+            out_edges.setdefault(fsrc, set()).add(ftgt)
+            if is_bidi:
+                out_edges.setdefault(ftgt, set()).add(fsrc)
     for c in cells:
         if c.get("vertex") == "1" and is_decision(c):
             n = len(out_edges.get(c.get("id"), ()))

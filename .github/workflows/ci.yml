@@ -33,7 +33,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run 42 stdlib regression, adversarial & ISO 5807 Annex A-E tests
+      - name: Run 45 stdlib regression, adversarial & ISO 5807 Annex A-E tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |

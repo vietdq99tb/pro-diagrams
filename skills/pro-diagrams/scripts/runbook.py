@@ -24,6 +24,12 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from validate import is_undirected_dashed_edge, resolve_edge_flow
+
 
 def _clean_label(raw):
     """Strip HTML tags/entities from draw.io labels while preserving explicit line breaks."""
@@ -107,12 +113,15 @@ def parse(path):
             continue
         style = c.get("style") or ""
         if c.get("edge") == "1":
-            if "dashed=1" in style and "endArrow=none" in style:
+            if is_undirected_dashed_edge(style):
                 continue
             s, t = c.get("source"), c.get("target")
             if s and t:
+                fsrc, ftgt, is_bidi = resolve_edge_flow(style, s, t)
                 elbl = labels.get(cid, "") or child_edge_labels.get(cid, "")
-                raw_edges.append({"source": s, "target": t, "label": elbl})
+                raw_edges.append({"source": fsrc, "target": ftgt, "label": elbl})
+                if is_bidi:
+                    raw_edges.append({"source": ftgt, "target": fsrc, "label": elbl})
         elif c.get("vertex") == "1" and cid not in parents:  # leaf vertices only
             if "edgeLabel" in style:
                 continue

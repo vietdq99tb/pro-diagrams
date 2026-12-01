@@ -1451,6 +1451,325 @@ class TestTrackAISO5807SwimlaneCPM(unittest.TestCase):
             self.assertFalse(rep_dd["iso_compliant"])
             self.assertIn("E-ISO-SYMBOL-CHART", {d["code"] for d in rep_dd["diagnostics"]})
 
+    def test_v112_iso5807_s11_node_and_line_symbol_matrix_accuracy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. All 5 newly aligned §11 allowed node placements MUST pass --strict --iso-only
+            valid_cases = [
+                ("predef_in_net", {
+                    "kind": "program-network",
+                    "nodes": [
+                        {"id": "d1", "type": "direct_data", "label": "Tệp vào"},
+                        {"id": "sub", "type": "predefined_process", "label": "Module chuẩn"},
+                        {"id": "d2", "type": "document", "label": "Báo cáo"},
+                    ],
+                    "edges": [{"from": "d1", "to": "sub"}, {"from": "sub", "to": "d2"}],
+                }),
+                ("manual_op_in_net", {
+                    "kind": "program-network",
+                    "nodes": [
+                        {"id": "d1", "type": "document", "label": "Chứng từ"},
+                        {"id": "mo", "type": "manual_operation", "label": "Kiểm duyệt tay"},
+                        {"id": "p1", "type": "process", "label": "Chương trình nhập"},
+                    ],
+                    "edges": [{"from": "d1", "to": "mo"}, {"from": "mo", "to": "p1"}],
+                }),
+                ("prep_in_data", {
+                    "kind": "data-flowchart",
+                    "nodes": [
+                        {"id": "d1", "type": "document", "label": "Hồ sơ đầu vào"},
+                        {"id": "pr", "type": "preparation", "label": "Thiết lập tham số"},
+                        {"id": "d2", "type": "document", "label": "Hồ sơ đã chuẩn hóa"},
+                    ],
+                    "edges": [{"from": "d1", "to": "pr"}, {"from": "pr", "to": "d2"}],
+                }),
+                ("prep_and_parallel_in_net", {
+                    "kind": "program-network",
+                    "nodes": [
+                        {"id": "pr", "type": "preparation", "label": "Khởi tạo mạng"},
+                        {"id": "pm", "type": "parallel_mode", "label": "Đồng bộ"},
+                        {"id": "p1", "type": "process", "label": "Tiến trình A"},
+                        {"id": "p2", "type": "process", "label": "Tiến trình B"},
+                    ],
+                    "edges": [
+                        {"from": "pr", "to": "pm"},
+                        {"from": "pm", "to": "p1"},
+                        {"from": "pm", "to": "p2"},
+                    ],
+                }),
+                ("loop_in_system", {
+                    "kind": "system-flowchart",
+                    "nodes": [
+                        {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                        {"id": "ls", "type": "loop_limit_start", "label": "L1\nLặp lô", "loop_id": "L1"},
+                        {"id": "p1", "type": "process", "label": "Xử lý lô"},
+                        {"id": "le", "type": "loop_limit_end", "label": "Hết lô\nL1", "loop_id": "L1"},
+                        {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                    ],
+                    "edges": [
+                        {"from": "s", "to": "ls"}, {"from": "ls", "to": "p1"},
+                        {"from": "p1", "to": "le"}, {"from": "le", "to": "e"},
+                    ],
+                }),
+            ]
+            for name, spec in valid_cases:
+                dp = os.path.join(tmp, f"{name}.drawio")
+                iso5807_builder.compile_spec_to_drawio(spec).write(dp, encoding="utf-8")
+                rep = validate_iso5807.build_structured_report(dp, strict=True, iso_only=True)
+                self.assertTrue(
+                    rep["iso_compliant"] and rep["errors"] == 0,
+                    f"{name} should pass §11: {rep['diagnostics']}",
+                )
+
+            # 2. manual_operation in system-resources MUST fail E-ISO-SYMBOL-CHART (§11 pp. 18-19)
+            bad_res_mo = {
+                "kind": "system-resources",
+                "nodes": [
+                    {"id": "mo", "type": "manual_operation", "label": "Thao tác tay"},
+                    {"id": "d1", "type": "direct_data", "label": "Tệp dữ liệu"},
+                ],
+                "edges": [{"from": "d1", "to": "mo"}],
+            }
+            rmp = os.path.join(tmp, "bad_res_mo.drawio")
+            iso5807_builder.compile_spec_to_drawio(bad_res_mo).write(rmp, encoding="utf-8")
+            rep_rmo = validate_iso5807.build_structured_report(rmp, strict=True, iso_only=True)
+            self.assertFalse(rep_rmo["iso_compliant"])
+            self.assertIn("E-ISO-SYMBOL-CHART", {d["code"] for d in rep_rmo["diagnostics"]})
+
+            # 3. control_transfer & communication_link in program-flowchart MUST fail E-ISO-SYMBOL-CHART (§11)
+            for role, lbl in (("control_transfer", "P"), ("communication_link", "TLS")):
+                bad_line = {
+                    "kind": "program-flowchart",
+                    "nodes": [
+                        {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                        {"id": "p1", "type": "process", "label": "Xử lý"},
+                        {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                    ],
+                    "edges": [
+                        {"id": "e1", "from": "s", "to": "p1", "role": role, "label": lbl},
+                        {"id": "e2", "from": "p1", "to": "e"},
+                    ],
+                }
+                blp = os.path.join(tmp, f"bad_{role}.drawio")
+                iso5807_builder.compile_spec_to_drawio(bad_line).write(blp, encoding="utf-8")
+                rep_bl = validate_iso5807.build_structured_report(blp, strict=True, iso_only=True)
+                self.assertFalse(rep_bl["iso_compliant"], f"{role} in program-flowchart must fail §11")
+                sym_errs = [d for d in rep_bl["diagnostics"] if d["code"] == "E-ISO-SYMBOL-CHART"]
+                self.assertEqual(len(sym_errs), 1, rep_bl["diagnostics"])
+                self.assertEqual(sym_errs[0]["subject"], "e1")
+                self.assertEqual(sym_errs[0].get("clause"), "ISO 5807:1985 §11")
+
+            # 4. communication_link in system-flowchart IS allowed (§11), while control_transfer in system-flowchart is NOT
+            ok_sys_comm = {
+                "kind": "system-flowchart",
+                "nodes": [
+                    {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                    {"id": "p1", "type": "process", "label": "Gửi dữ liệu"},
+                    {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                ],
+                "edges": [
+                    {"id": "e1", "from": "s", "to": "p1", "role": "communication_link", "label": "HTTPS"},
+                    {"id": "e2", "from": "p1", "to": "e"},
+                ],
+            }
+            scp = os.path.join(tmp, "ok_sys_comm.drawio")
+            iso5807_builder.compile_spec_to_drawio(ok_sys_comm).write(scp, encoding="utf-8")
+            rep_sc = validate_iso5807.build_structured_report(scp, strict=True, iso_only=True)
+            self.assertTrue(rep_sc["iso_compliant"], rep_sc["diagnostics"])
+
+            bad_sys_ct = json.loads(json.dumps(ok_sys_comm))
+            bad_sys_ct["edges"][0]["role"] = "control_transfer"
+            bad_sys_ct["edges"][0]["label"] = "P"
+            bsct = os.path.join(tmp, "bad_sys_ct.drawio")
+            iso5807_builder.compile_spec_to_drawio(bad_sys_ct).write(bsct, encoding="utf-8")
+            rep_bsct = validate_iso5807.build_structured_report(bsct, strict=True, iso_only=True)
+            self.assertFalse(rep_bsct["iso_compliant"])
+            self.assertIn("E-ISO-SYMBOL-CHART", {d["code"] for d in rep_bsct["diagnostics"]})
+
+    def test_v112_shared_edge_direction_in_runbook_mermaid_explain_and_ir(self):
+        spec = {
+            "kind": "program-flowchart",
+            "title": "Kiểm thử arrows=start xuyên suốt Runbook/Mermaid/Explain/IR",
+            "nodes": [
+                {"id": "start", "type": "terminator", "label": "Bắt đầu", "rank": 0},
+                {"id": "p1", "type": "process", "label": "Xử lý", "rank": 1},
+                {"id": "end", "type": "terminator", "label": "Kết thúc", "rank": 2},
+            ],
+            "edges": [
+                {"id": "e1", "from": "p1", "to": "start", "arrows": "start", "label": "Khởi chạy"},
+                {"id": "e2", "from": "end", "to": "p1", "arrows": "start", "label": "Hoàn tất"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            dp = os.path.join(tmp, "arrow_start.drawio")
+            rb_html = os.path.join(tmp, "arrow_start_runbook.html")
+            iso5807_builder.compile_spec_to_drawio(spec).write(dp, encoding="utf-8")
+
+            # 1. Validator passes ISO
+            rep = validate_iso5807.build_structured_report(dp, strict=True, iso_only=True)
+            self.assertTrue(rep["iso_compliant"], rep["diagnostics"])
+
+            # 2. Runbook opens at "start" ("Bắt đầu"), marks "end" as "end", edges flow start -> p1 -> end
+            r_rb = _run_script("runbook.py", [dp, "-o", rb_html], cwd=tmp)
+            self.assertEqual(r_rb.returncode, 0, r_rb.stderr)
+            with open(rb_html, encoding="utf-8") as fh:
+                m = re.search(r"const DATA=(\{.*?\});", fh.read())
+            self.assertIsNotNone(m)
+            rb_data = json.loads(m.group(1))
+            self.assertEqual(rb_data["start"], "start", f"Runbook picked wrong start: {rb_data}")
+            self.assertEqual(rb_data["nodes"]["start"]["type"], "start")
+            self.assertEqual(rb_data["nodes"]["end"]["type"], "end")
+            self.assertEqual([e["target"] for e in rb_data["edges"]["start"]], ["p1"])
+            self.assertEqual([e["target"] for e in rb_data["edges"]["p1"]], ["end"])
+            self.assertEqual(rb_data["edges"].get("end", []), [])
+
+            # 3. Mermaid emits start --> p1 --> end (NOT p1 --> start)
+            r_mm = _run_script("drawio2mermaid.py", [dp], cwd=tmp)
+            self.assertEqual(r_mm.returncode, 0, r_mm.stderr)
+            mm = r_mm.stdout
+            start_id = re.search(r"^\s*(n\d+)[\[\(\{].*Bắt đầu", mm, flags=re.M).group(1)
+            proc_id = re.search(r"^\s*(n\d+)[\[\(\{].*Xử lý", mm, flags=re.M).group(1)
+            end_id = re.search(r"^\s*(n\d+)[\[\(\{].*Kết thúc", mm, flags=re.M).group(1)
+            self.assertIn(f'{start_id} -->|"Khởi chạy"| {proc_id}', mm)
+            self.assertIn(f'{proc_id} -->|"Hoàn tất"| {end_id}', mm)
+            self.assertNotIn(f"{proc_id} -->", mm.replace(f'{proc_id} -->|"Hoàn tất"| {end_id}', ""))
+
+            # 4. Explain emits Bắt đầu —Khởi chạy→ Xử lý and Xử lý —Hoàn tất→ Kết thúc
+            r_ex = _run_script("explain.py", [dp], cwd=tmp)
+            self.assertEqual(r_ex.returncode, 0, r_ex.stderr)
+            self.assertIn("- Bắt đầu —Khởi chạy→ Xử lý", r_ex.stdout)
+            self.assertIn("- Xử lý —Hoàn tất→ Kết thúc", r_ex.stdout)
+
+            # 5. Diagram IR extracts semantic source -> target direction
+            ir = diagram_ir.drawio_to_ir(dp)
+            ir_pairs = [(e["source"], e["target"]) for e in ir["edges"]]
+            self.assertEqual(ir_pairs, [("start", "p1"), ("p1", "end")])
+
+            # 6. Bidirectional edge renders as <--> in Mermaid, ↔ in Explain, and bidirectional=True in IR
+            bidi_spec = {
+                "kind": "system-resources",
+                "nodes": [
+                    {"id": "p1", "type": "process", "label": "Cập nhật"},
+                    {"id": "d1", "type": "direct_data", "label": "Đĩa chính"},
+                ],
+                "edges": [{"id": "e1", "from": "p1", "to": "d1", "bidirectional": True}],
+            }
+            bdp = os.path.join(tmp, "bidi.drawio")
+            iso5807_builder.compile_spec_to_drawio(bidi_spec).write(bdp, encoding="utf-8")
+            self.assertIn("<-->", _run_script("drawio2mermaid.py", [bdp], cwd=tmp).stdout)
+            self.assertIn("↔", _run_script("explain.py", [bdp], cwd=tmp).stdout)
+            bidi_ir = diagram_ir.drawio_to_ir(bdp)
+            self.assertTrue(bidi_ir["edges"][0]["properties"].get("bidirectional"))
+
+    def test_v112_cross_page_loop_limit_pairing_and_nesting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Valid cross-page loop: Loop L1 opens on Page 1, crosses connector λ1, closes on Page 2 -> MUST PASS
+            valid_multi_loop = {
+                "kind": "program-flowchart",
+                "pages": [
+                    {
+                        "page_name": "Trang 1",
+                        "title": "Vòng lặp xuyên trang — Trang 1",
+                        "nodes": [
+                            {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                            {"id": "l_open", "type": "loop_limit_start", "label": "L1\ni = 1..N", "loop_id": "L1"},
+                            {"id": "w1", "type": "process", "label": "Bước đầu vòng lặp"},
+                            {"id": "c_out", "type": "on_page_connector", "label": "λ1", "ref_page": "Trang 2"},
+                        ],
+                        "edges": [
+                            {"from": "s", "to": "l_open"},
+                            {"from": "l_open", "to": "w1"},
+                            {"from": "w1", "to": "c_out"},
+                        ],
+                    },
+                    {
+                        "page_name": "Trang 2",
+                        "title": "Vòng lặp xuyên trang — Trang 2",
+                        "nodes": [
+                            {"id": "c_in", "type": "on_page_connector", "label": "λ1", "ref_page": "Trang 1"},
+                            {"id": "w2", "type": "process", "label": "Bước cuối vòng lặp"},
+                            {"id": "l_close", "type": "loop_limit_end", "label": "i <= N\nL1", "loop_id": "L1"},
+                            {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                        ],
+                        "edges": [
+                            {"from": "c_in", "to": "w2"},
+                            {"from": "w2", "to": "l_close"},
+                            {"from": "l_close", "to": "e"},
+                        ],
+                    },
+                ],
+            }
+            vp = os.path.join(tmp, "cross_loop_ok.drawio")
+            iso5807_builder.compile_spec_to_drawio(valid_multi_loop).write(vp, encoding="utf-8")
+            rep_ok = validate_iso5807.build_structured_report(vp, strict=True)
+            self.assertTrue(rep_ok["iso_compliant"] and rep_ok["passed"], rep_ok["diagnostics"])
+            self.assertEqual(rep_ok["errors"], 0)
+
+            # 2. Disconnected cross-page loop (no path from L1 start on Page 1 to L1 end on Page 2) -> MUST FAIL
+            disconnected_loop = {
+                "kind": "program-flowchart",
+                "pages": [
+                    {
+                        "page_name": "Trang 1",
+                        "nodes": [
+                            {"id": "s1", "type": "terminator", "label": "Bắt đầu 1"},
+                            {"id": "l_open", "type": "loop_limit_start", "label": "L1", "loop_id": "L1"},
+                            {"id": "e1", "type": "terminator", "label": "Kết thúc 1"},
+                        ],
+                        "edges": [{"from": "s1", "to": "l_open"}, {"from": "l_open", "to": "e1"}],
+                    },
+                    {
+                        "page_name": "Trang 2",
+                        "nodes": [
+                            {"id": "s2", "type": "terminator", "label": "Bắt đầu 2"},
+                            {"id": "l_close", "type": "loop_limit_end", "label": "L1", "loop_id": "L1"},
+                            {"id": "e2", "type": "terminator", "label": "Kết thúc 2"},
+                        ],
+                        "edges": [{"from": "s2", "to": "l_close"}, {"from": "l_close", "to": "e2"}],
+                    },
+                ],
+            }
+            dp_bad = os.path.join(tmp, "cross_loop_disconnected.drawio")
+            iso5807_builder.compile_spec_to_drawio(disconnected_loop).write(dp_bad, encoding="utf-8")
+            rep_disc = validate_iso5807.build_structured_report(dp_bad, strict=True)
+            self.assertFalse(rep_disc["iso_compliant"])
+            self.assertIn("E-ISO-LOOP-PAIR", {d["code"] for d in rep_disc["diagnostics"]})
+
+            # 3. Cross-page crossed nesting (Page 1: A_start -> B_start -> λ1; Page 2: λ1 -> A_end -> B_end) -> MUST FAIL
+            crossed_multi = {
+                "kind": "program-flowchart",
+                "pages": [
+                    {
+                        "page_name": "Trang 1",
+                        "nodes": [
+                            {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                            {"id": "a1", "type": "loop_limit_start", "label": "A", "loop_id": "A"},
+                            {"id": "b1", "type": "loop_limit_start", "label": "B", "loop_id": "B"},
+                            {"id": "c_out", "type": "on_page_connector", "label": "λ1"},
+                        ],
+                        "edges": [
+                            {"from": "s", "to": "a1"}, {"from": "a1", "to": "b1"}, {"from": "b1", "to": "c_out"},
+                        ],
+                    },
+                    {
+                        "page_name": "Trang 2",
+                        "nodes": [
+                            {"id": "c_in", "type": "on_page_connector", "label": "λ1"},
+                            {"id": "a2", "type": "loop_limit_end", "label": "A", "loop_id": "A"},
+                            {"id": "b2", "type": "loop_limit_end", "label": "B", "loop_id": "B"},
+                            {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                        ],
+                        "edges": [
+                            {"from": "c_in", "to": "a2"}, {"from": "a2", "to": "b2"}, {"from": "b2", "to": "e"},
+                        ],
+                    },
+                ],
+            }
+            cp_bad = os.path.join(tmp, "cross_loop_crossed.drawio")
+            iso5807_builder.compile_spec_to_drawio(crossed_multi).write(cp_bad, encoding="utf-8")
+            rep_cross = validate_iso5807.build_structured_report(cp_bad, strict=True)
+            self.assertFalse(rep_cross["iso_compliant"])
+            self.assertIn("E-ISO-LOOP-PAIR", {d["code"] for d in rep_cross["diagnostics"]})
+
 
 class TestTrackARepurposeViewerRunbookAndRender(unittest.TestCase):
     """Covers all remaining Track A scripts: relabel, restyle, runbook, drawiohtml,

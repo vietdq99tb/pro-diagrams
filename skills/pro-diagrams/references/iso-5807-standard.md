@@ -38,12 +38,12 @@ Khi dùng `scripts/iso5807_builder.py`, khai báo `"type"` theo đúng bảng sa
 | `paper_tape` *(alias `punched_tape`)* | Punched / Paper Tape (`§9.1.2.7`) | Dữ liệu | A, C, D, E | Dữ liệu lưu trên băng giấy đục lỗ / băng ghi vật lý (đỉnh & đáy lượn sóng). |
 | `display` | Display (`§9.1.2.8`) | Dữ liệu | A, C, D, E | Hiển thị thông tin, kết quả tra cứu, cảnh báo lên màn hình. |
 | `process` | Process (`§9.2.1`) | Xử lý | A, B, C, D, E | Bước xử lý, tính toán, chương trình hoặc thao tác nghiệp vụ cụ thể. |
-| `predefined_process` | Predefined Process (`§9.2.2.1`) | Xử lý | B, C | Gọi quy trình con / module / hàm đã định nghĩa riêng. |
-| `manual_operation` | Manual Operation (`§9.2.2.2`) | Xử lý | A, C, E | Thao tác thủ công của con người (kiểm đếm, ký tay, lưu hồ sơ). |
-| `preparation` | Preparation (`§9.2.2.3`) | Xử lý | B, C | Khởi tạo biến, thiết lập tham số hoặc chuẩn bị môi trường. |
+| `predefined_process` | Predefined Process (`§9.2.2.1`) | Xử lý | B, C, D | Gọi quy trình con / module / hàm đã định nghĩa riêng. |
+| `manual_operation` | Manual Operation (`§9.2.2.2`) | Xử lý | A, C, D | Thao tác thủ công của con người (kiểm đếm, ký tay, lưu hồ sơ). |
+| `preparation` | Preparation (`§9.2.2.3`) | Xử lý | A, B, C, D | Khởi tạo biến, thiết lập tham số hoặc chuẩn bị môi trường. |
 | `decision` | Decision (`§9.2.2.4` & `§10.3.1`) | Xử lý | B, C | Kiểm tra rẽ nhánh: **duy nhất 1 lối vào (`in=1`)**, **≥ 2 lối ra**, 100% nhánh có nhãn. Hỗ trợ rẽ nhiều nhánh (ví dụ 5 nhánh) qua thân chung `"branch_style": "stem"` (tự bật khi `> 3` nhánh tiến theo `§10.3.1(b)`). |
-| `parallel_mode` | Parallel Mode (`§9.2.2.5`) | Xử lý | B, C | Hai vạch ngang song song đánh dấu tách (`fork`) hoặc đồng bộ gom (`join`). |
-| `loop_limit_start` / `loop_limit_end` | Loop Limit (`§9.2.2.6`) | Xử lý | B | Mở và đóng khối lặp. Khai báo `"loop_id": "L"` (hoặc đặt mã ở dòng đầu nút mở và dòng đầu/cuối nút đóng); validator kiểm tra khớp từng mã, thứ tự đường đi từ mở → đóng và thứ tự lồng nhau LIFO. |
+| `parallel_mode` | Parallel Mode (`§9.2.2.5`) | Xử lý | B, C, D | Hai vạch ngang song song đánh dấu tách (`fork`) hoặc đồng bộ gom (`join`). |
+| `loop_limit_start` / `loop_limit_end` | Loop Limit (`§9.2.2.6`) | Xử lý | B, C | Mở và đóng khối lặp (hỗ trợ cả vòng lặp trải qua nhiều trang qua `Connector` `§10.2.2`). Khai báo `"loop_id": "L"` (hoặc đặt mã ở dòng đầu nút mở và dòng đầu/cuối nút đóng); validator kiểm tra khớp từng mã toàn tài liệu, thứ tự đường đi mở → đóng và lồng nhau LIFO. |
 | `on_page_connector` | Connector (`§9.4.1` & `§10.2.2`) | Đặc biệt | A, B, C, D, E | Nút tròn nhỏ ghép cặp theo mã (`A` → `A` cùng trang hoặc `λ1` xuyên trang kèm `"ref_page": "3.2"` và chú thích `"Đến trang 3.2"` / `"Từ trang 1.4"`). |
 | `terminator` | Terminator (`§9.4.2`) | Đặc biệt | A, B, C | Điểm **Bắt đầu** (`in=0, out>=1`) và **Kết thúc** (`in>=1, out=0`) dạng viên thuốc. |
 | `annotation` | Annotation (`§9.4.3`) | Đặc biệt | A, B, C, D, E | Chú thích mở ngoặc `[` + dây đứt không mũi tên gắn qua `"attach_to"`. |
@@ -124,7 +124,7 @@ python3 <skill-dir>/scripts/validate_iso5807.py output.drawio --diagram-type sys
 | Mã chẩn đoán | Mức độ | Nhóm (`category`) | Chuẩn / Điều khoản | Ý nghĩa kiểm tra |
 |---|---|---|---|---|
 | `E-ISO-EMPTY` | Error | `iso` | `ISO 5807:1985 §4–§8` | Từ chối tệp/trang `.drawio` rỗng hoặc chỉ có khung tiêu đề mà không có ký hiệu sơ đồ nào. |
-| `E-ISO-SYMBOL-CHART` | Error | `iso` | `ISO 5807:1985 §11` | Từ chối ký hiệu không được phép dùng trong loại sơ đồ đang chọn (ví dụ dùng `card`/`database` trong `program-flowchart`, hoặc `loop_limit` trong `system-flowchart`). |
+| `E-ISO-SYMBOL-CHART` | Error | `iso` | `ISO 5807:1985 §11` | Từ chối ký hiệu nút hoặc ký hiệu đường nối (`control_transfer`, `communication_link`) không thuộc bảng §11 cho loại sơ đồ đang chọn (ví dụ `card`/`communication_link`/`control_transfer` trong `program-flowchart`, hoặc `manual_operation` trong `system-resources`). |
 | `E-ISO-START` | Error | `iso` | `ISO 5807:1985 §4 / §5 / §9.4.2` | Kiểm tra điểm bắt đầu phù hợp loại sơ đồ (suy chiều luồng thực tế từ `startArrow` và `endArrow`). |
 | `E-ISO-END` | Error | `iso` | `ISO 5807:1985 §4 / §5 / §9.4.2` | Kiểm tra điểm kết thúc phù hợp loại sơ đồ và cấm bước xử lý điều khiển bị cụt (`out=0`). |
 | `E-ISO-DECISION-ENTRY` | Error | `iso` | `ISO 5807:1985 §9.2.2.4` | Mỗi `Decision` chỉ được có **duy nhất 1 lối vào (`in=1`)**. |

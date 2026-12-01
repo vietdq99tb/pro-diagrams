@@ -18,11 +18,18 @@ import json
 import math
 import os
 import re
+import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zlib
 from collections import defaultdict, deque
 from datetime import datetime, timezone
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from validate import is_undirected_dashed_edge, resolve_edge_flow
 
 SCHEMA = "drawio-skill/diagram-ir/v1"
 DEFAULT_NODE_STYLE = (
@@ -392,16 +399,25 @@ def drawio_to_ir(path):
                 nodes.append(node)
             elif cell.get("edge") == "1":
                 est = cell.get("style") or ""
-                if "dashed=1" in est and "endArrow=none" in est:
+                if is_undirected_dashed_edge(est):
                     continue
                 src = cell_to_model.get(cell.get("source"), cell.get("source"))
                 dst = cell_to_model.get(cell.get("target"), cell.get("target"))
                 if src and dst and src in used and dst in used:
+                    fsrc, ftgt, is_bidi = resolve_edge_flow(est, src, dst)
+                    props = (
+                        _json_attr(holder, "data-properties")
+                        or _json_attr(cell, "data-properties")
+                        or {}
+                    )
+                    if is_bidi and "bidirectional" not in props:
+                        props = dict(props)
+                        props["bidirectional"] = True
                     edges.append(
                         {
                             "id": model_id,
-                            "source": src,
-                            "target": dst,
+                            "source": fsrc,
+                            "target": ftgt,
                             "label": clean_label(
                                 holder.get("label") or cell.get("value") or ""
                             ),
@@ -409,8 +425,7 @@ def drawio_to_ir(path):
                             or cell.get("data-kind")
                             or "relation",
                             "style": est or DEFAULT_EDGE_STYLE,
-                            "properties": _json_attr(holder, "data-properties")
-                            or _json_attr(cell, "data-properties"),
+                            "properties": props,
                             "page": page_name,
                         }
                     )

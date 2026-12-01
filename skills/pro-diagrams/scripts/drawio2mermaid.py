@@ -19,9 +19,16 @@ Usage: python3 drawio2mermaid.py <file.drawio> [-o out] [--direction TD|LR] [--f
 """
 import argparse
 import html
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from validate import is_undirected_dashed_edge, resolve_edge_flow
 
 
 def clean(text):
@@ -134,18 +141,21 @@ def page_to_mermaid(page, direction):
         if c.get("edge") != "1":
             continue
         est = c.get("style") or ""
-        if "dashed=1" in est and "endArrow=none" in est:
+        if is_undirected_dashed_edge(est):
             continue
         s, t = c.get("source"), c.get("target")
         if s in sid and t in sid:
+            fsrc, ftgt, is_bidi = resolve_edge_flow(est, s, t)
             lbl = clean(c.get("value"))
-            arrow = f'-->|"{esc(lbl)}"|' if lbl else "-->"
-            lines.append(f"    {sid[s]} {arrow} {sid[t]}")
+            if is_bidi:
+                arrow = f'<-->|"{esc(lbl)}"|' if lbl else "<-->"
+            else:
+                arrow = f'-->|"{esc(lbl)}"|' if lbl else "-->"
+            lines.append(f"    {sid[fsrc]} {arrow} {sid[ftgt]}")
     return "\n".join(lines)
 
 
 def main():
-    import os
     ap = argparse.ArgumentParser(description="Convert a .drawio to Mermaid flowchart text.")
     ap.add_argument("file")
     ap.add_argument("-o", "--output", help="output path (default: stdout)")

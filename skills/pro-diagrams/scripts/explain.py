@@ -22,9 +22,16 @@ Usage: python3 explain.py <file.drawio> [-o out.md]
 """
 import argparse
 import html
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from validate import is_undirected_dashed_edge, resolve_edge_flow
 
 # style fragment -> human noun. First match wins; order matters (specific first).
 SHAPE_TYPES = [
@@ -154,16 +161,20 @@ def describe_page(page):
     rels = []
     for e in edges:
         est = e.get("style") or ""
-        if "dashed=1" in est and "endArrow=none" in est:
+        if is_undirected_dashed_edge(est):
             continue
         src_id, tgt_id = e.get("source"), e.get("target")
         if src_id not in leaf_ids or tgt_id not in leaf_ids:
             continue
-        s, t = label.get(src_id), label.get(tgt_id)
+        fsrc, ftgt, is_bidi = resolve_edge_flow(est, src_id, tgt_id)
+        s, t = label.get(fsrc), label.get(ftgt)
         if not s or not t:                             # dangling endpoint — skip
             continue
         verb = clean(e.get("value"))
-        rels.append(f"- {s} —{verb}→ {t}" if verb else f"- {s} → {t}")
+        if is_bidi:
+            rels.append(f"- {s} ←{verb}→ {t}" if verb else f"- {s} ↔ {t}")
+        else:
+            rels.append(f"- {s} —{verb}→ {t}" if verb else f"- {s} → {t}")
     lines.append(f"### Relations ({len(rels)})")
     lines.append("")
     lines += rels or ["_(none)_"]
@@ -172,7 +183,6 @@ def describe_page(page):
 
 
 def main():
-    import os
     ap = argparse.ArgumentParser(description="Describe a .drawio diagram as Markdown.")
     ap.add_argument("file")
     ap.add_argument("-o", "--output", help="output Markdown path (default: stdout)")

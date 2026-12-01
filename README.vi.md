@@ -105,7 +105,7 @@ Với Claude Desktop hoặc cài offline bằng tệp gói `pro-diagrams.skill`,
 Chạy trực tiếp ngay sau khi clone repo bằng các tệp mẫu trong `examples/`:
 
 ```bash
-# 1. Chạy toàn bộ 42 bài kiểm thử đơn vị, đối kháng & 6 ví dụ Phụ lục A–E ISO 5807:1985 (thuần Python 3 stdlib)
+# 1. Chạy toàn bộ 45 bài kiểm thử đơn vị, đối kháng & 6 ví dụ Phụ lục A–E ISO 5807:1985 (thuần Python 3 stdlib)
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error::ResourceWarning -m unittest discover -s skills/pro-diagrams/tests -v
 
 # 2. Biên dịch mẫu Swimlane ISO 5807 (4 phòng ban) -> .drawio + .svg + .html + SOP Runbook trong 1 lệnh
@@ -140,7 +140,7 @@ pro-diagrams/
 ├── README.vi.md                  # Tài liệu tổng quan (Tiếng Việt)
 ├── LICENSE                       # Giấy phép MIT & ghi công bên thứ ba
 ├── .github/workflows/
-│   ├── ci.yml                    # CI Linux (42 test + diff examples/) & Windows PowerShell (.skill unpack + smoke)
+│   ├── ci.yml                    # CI Linux (45 test + diff examples/) & Windows PowerShell (.skill unpack + smoke)
 │   └── release.yml               # Tự động đóng gói & phát hành pro-diagrams.skill khi push tag v*
 ├── examples/
 │   ├── iso5807-payment-retry/    # Mẫu lưu đồ ISO 5807 chạy ngay (spec.json + .drawio + .svg + .html)
@@ -155,7 +155,7 @@ pro-diagrams/
     ├── scripts/                  # 20 script thuần Python 3 stdlib (0 phụ thuộc ngoài)
     ├── styles/                   # JSON Schema + 4 preset màu tích hợp
     ├── evals/                    # Bộ kịch bản đánh giá benchmark
-    └── tests/                    # 42 bài kiểm thử hồi quy, đối kháng & 6 ví dụ Phụ lục A–E ISO 5807:1985
+    └── tests/                    # 45 bài kiểm thử hồi quy, đối kháng & 6 ví dụ Phụ lục A–E ISO 5807:1985
 ```
 
 ---

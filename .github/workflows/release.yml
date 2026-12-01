@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run 42 stdlib regression, adversarial & ISO 5807 Annex A-E tests
+      - name: Run 45 stdlib regression, adversarial & ISO 5807 Annex A-E tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
@@ -70,10 +70,10 @@ jobs:
           Zero-dependency (100% Python 3 stdlib) Agent Skill for publication-grade **ISO 5807:1985 diagrams (§4–§11)**, **ISO 5807 cross-functional Swimlane SOPs & interactive Runbooks**, **topological graphs & CPM critical path networks**, **`data-*`-verified quantitative charts**, and **mathematical function plots** styled with the **Atelier Technical Warm** palette (WCAG AA/AAA) and **Open Sans** typography.
 
           ### Highlights
-          - **All 5 ISO 5807:1985 chart types (§4–§8) + §11 symbol matrix:** `data-flowchart` (Annex A), `program-flowchart` (Annex B(a)/B(b)), `system-flowchart` (Annex C), `program-network` (Annex D), and `system-resources` (Annex E) with `E-ISO-SYMBOL-CHART` (§11 chart-type symbol enforcement), `E-ISO-RESOURCES` process↔data linkage validation, `--diagram-type` auto-detection, and `--iso-only` separation from layout/contrast warnings.
-          - **Exact 26-symbol SVG & validator bijection + 4 ISO §9.3 line types:** Exact shape-name lookup ensures `database` renders as a true `cylinder` (never colliding with `data`), supports `card` (§9.1.2.6), `paper_tape` (§9.1.2.7), `ellipsis` (§9.4.4), stacked `multi_document` per-layer labels (§10.3.2), bidirectional & `arrows: "start"` flow-direction inference, Control Transfer `P`/`T`/`I` triangles (§9.3.2.1), Communication Link zigzags (§9.3.2.2), and single-stem Decision fan-outs (§10.3.1(b)).
-          - **Hardened ISO 5807 validator (`validate_iso5807.py`):** Derives directed flow from `startArrow` & `endArrow`, verifies Loop Limit start→end reachability & strict LIFO nesting (`E-ISO-LOOP-PAIR`), rejects blank/chrome-only `.drawio` pages (`E-ISO-EMPTY`), pairs cross-page connectors & page references (§9.4.1 / §10.2.2), demotes `>3`-branch Decisions to advisory layout hint (`I-LAYOUT-DECISION-FANOUT`), normalizes whitespace lane IDs, and triggers CPM only on `kind == "cpm"` or `compute_cpm: true`.
-          - **CI quality gates:** 42/42 stdlib regression & `.drawio`↔`.svg` parity tests (Python 3.11 & 3.12), byte-for-byte `examples/` drift diff check, and a `windows-latest` PowerShell `.skill` unpack & run job.
+          - **Complete ISO 5807:1985 §4–§8 chart types & exact §11 node + line symbol matrix (pp. 18–19):** `data-flowchart` (Annex A), `program-flowchart` (Annex B(a)/B(b)), `system-flowchart` (Annex C), `program-network` (Annex D), and `system-resources` (Annex E) with full `E-ISO-SYMBOL-CHART` enforcement across both node symbols and line symbols (`control_transfer`, `communication_link`), `E-ISO-RESOURCES` process↔data linkage validation, `--diagram-type` auto-detection, and `--iso-only` separation from layout/contrast warnings.
+          - **Unified edge-direction inference & exact 26-symbol SVG bijection:** Shared `resolve_edge_flow()` across `validate.py`, `validate_iso5807.py`, `runbook.py`, `drawio2mermaid.py`, `explain.py`, and `diagram_ir.py` ensures `arrows: "start"` and bidirectional read/write edges flow consistently across validation, interactive Runbooks, Mermaid, Markdown Explain, and Diagram IR. Exact shape lookup guarantees `database` renders as a true `cylinder`.
+          - **Document-wide ISO 5807 validator (`validate_iso5807.py`):** Pairs Loop Limits across multi-page diagrams after connector bridging (`§9.4.1 / §10.2.2`), verifies Loop Limit start→end reachability & strict LIFO nesting (`E-ISO-LOOP-PAIR`), rejects blank/chrome-only `.drawio` pages (`E-ISO-EMPTY`), demotes `>3`-branch Decisions to advisory layout hint (`I-LAYOUT-DECISION-FANOUT`), normalizes whitespace lane IDs, and triggers CPM only on `kind == "cpm"` or `compute_cpm: true`.
+          - **CI quality gates:** 45/45 stdlib regression & `.drawio`↔`.svg` parity tests (Python 3.11 & 3.12), byte-for-byte `examples/` drift diff check, and a `windows-latest` PowerShell `.skill` unpack & run job.
 
           ### Installation / Cài đặt nhanh
           - **Agent Skills CLI:** `npx skills add vietdq99tb/pro-diagrams`
