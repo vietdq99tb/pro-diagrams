@@ -102,7 +102,7 @@ def _eval1_payment_retry_spec(with_hints=True):
     if not with_hints:
         nodes = [{k: v for k, v in n.items() if k not in ("rank", "col")} for n in nodes]
     return {
-        "kind": "iso5807-flowchart",
+        "kind": "system-flowchart",
         "direction": "TB",
         "title": "Lưu đồ Xử lý Thanh toán & Xuất Hóa đơn Điện tử",
         "subtitle": "Chuẩn ISO 5807:1985 · Cơ chế thử lại (k < 3, SLA <= 3 giây)",
@@ -360,66 +360,105 @@ class TestTrackAISO5807SwimlaneCPM(unittest.TestCase):
         self.assertEqual(symbols["paper_tape"]["iso_section"], "ISO 5807:1985 §9.1.2.7")
         self.assertEqual(symbols["ellipsis"]["iso_section"], "ISO 5807:1985 §9.4.4")
 
-        # Build a valid ISO 5807 flowchart exercising all 26 symbol types
-        seq_types = [
+        expected_svg_shapes = {
+            "terminator": "stadium", "process": "rect", "decision": "diamond",
+            "data": "parallelogram", "predefined_process": "predefined",
+            "document": "document", "multi_document": "multi_document",
+            "database": "cylinder", "direct_data": "direct_data",
+            "stored_data": "stored_data", "sequential_data": "sequential_data",
+            "internal_storage": "internal_storage", "card": "card",
+            "paper_tape": "paper_tape", "preparation": "hexagon",
+            "manual_operation": "manual_op", "manual_input": "manual_input",
+            "on_page_connector": "circle", "off_page_connector": "off_page",
+            "loop_limit_start": "loop_start", "loop_limit_end": "loop_end",
+            "delay": "delay", "display": "display", "parallel_mode": "parallel_mode",
+            "annotation": "annotation", "ellipsis": "ellipsis",
+        }
+        self.assertEqual(set(expected_svg_shapes.keys()), set(symbols.keys()))
+
+        # 1. System Flowchart (§6) exercising all 24 §6-permitted symbols
+        sys_seq_types = [
             "data", "preparation", "predefined_process", "process", "document",
             "multi_document", "database", "direct_data", "stored_data",
             "sequential_data", "internal_storage", "card", "paper_tape",
-            "manual_operation", "manual_input", "loop_limit_start", "delay",
-            "display", "parallel_mode", "ellipsis", "loop_limit_end",
-            "off_page_connector",
+            "manual_operation", "manual_input", "delay", "display",
+            "parallel_mode", "ellipsis", "off_page_connector",
         ]
-        nodes = [{"id": "n_start", "type": "terminator", "label": "Bắt đầu 26 ký hiệu"}]
-        edges = []
+        sys_nodes = [{"id": "n_start", "type": "terminator", "label": "Bắt đầu 24 ký hiệu §6"}]
+        sys_edges = []
         prev = "n_start"
-        for idx, stype in enumerate(seq_types):
+        for idx, stype in enumerate(sys_seq_types):
             nid = f"sym_{idx}_{stype}"
-            if stype in ("loop_limit_start", "loop_limit_end"):
-                nodes.append({"id": nid, "type": stype, "label": "Lặp kiểm tra", "loop_id": "L_ALL"})
-            elif stype == "ellipsis":
-                nodes.append({"id": nid, "type": stype, "label": "..."})
-            else:
-                nodes.append({"id": nid, "type": stype, "label": f"Bước {stype}"})
-            edges.append({"from": prev, "to": nid})
+            lbl = "..." if stype == "ellipsis" else f"Bước {stype}"
+            sys_nodes.append({"id": nid, "type": stype, "label": lbl})
+            sys_edges.append({"from": prev, "to": nid})
             prev = nid
-        nodes.extend([
+        sys_nodes.extend([
             {"id": "dec_final", "type": "decision", "label": "Hoàn tất hợp lệ?"},
             {"id": "conn_in", "type": "on_page_connector", "label": "A"},
             {"id": "conn_out", "type": "on_page_connector", "label": "A"},
             {"id": "n_end", "type": "terminator", "label": "Kết thúc"},
-            {"id": "note_all", "type": "annotation", "attach_to": "sym_3_process", "label": "Đầy đủ 26 ký hiệu ISO 5807"},
+            {"id": "note_all", "type": "annotation", "attach_to": "sym_3_process", "label": "Đầy đủ 24 ký hiệu §6"},
         ])
-        edges.extend([
+        sys_edges.extend([
             {"from": prev, "to": "dec_final"},
             {"from": "dec_final", "to": "n_end", "label": "Có"},
             {"from": "dec_final", "to": "conn_in", "label": "Không", "role": "error"},
             {"from": "conn_out", "to": "n_end"},
         ])
-        used_types = {n["type"] for n in nodes}
+
+        # 2. Program Flowchart (§5) exercising loop_limit_start & loop_limit_end
+        prog_nodes = [
+            {"id": "p_start", "type": "terminator", "label": "Bắt đầu §5"},
+            {"id": "p_ls", "type": "loop_limit_start", "label": "Lặp kiểm tra", "loop_id": "L_ALL"},
+            {"id": "p_proc", "type": "process", "label": "Xử lý vòng lặp"},
+            {"id": "p_le", "type": "loop_limit_end", "label": "Lặp kiểm tra", "loop_id": "L_ALL"},
+            {"id": "p_end", "type": "terminator", "label": "Kết thúc"},
+        ]
+        prog_edges = [
+            {"from": "p_start", "to": "p_ls"},
+            {"from": "p_ls", "to": "p_proc"},
+            {"from": "p_proc", "to": "p_le"},
+            {"from": "p_le", "to": "p_end"},
+        ]
+
+        used_types = {n["type"] for n in sys_nodes + prog_nodes}
         self.assertEqual(used_types, set(symbols.keys()))
 
-        spec = {"kind": "iso5807-flowchart", "direction": "TB", "title": "Kiểm thử Đủ 26 Ký hiệu ISO 5807", "nodes": nodes, "edges": edges}
         with tempfile.TemporaryDirectory() as tmp:
-            spec_path = os.path.join(tmp, "all26.json")
-            out_drawio = os.path.join(tmp, "all26.drawio")
-            out_svg = os.path.join(tmp, "all26.svg")
-            with open(spec_path, "w", encoding="utf-8") as fh:
-                json.dump(spec, fh, ensure_ascii=False)
-            r_build = _run_script("iso5807_builder.py", [spec_path, "-o", out_drawio, "--render-svg", out_svg], cwd=tmp)
-            self.assertEqual(r_build.returncode, 0, r_build.stderr)
+            for tag, kind_name, nlist, elist in (
+                ("sys24", "system-flowchart", sys_nodes, sys_edges),
+                ("prog_loops", "program-flowchart", prog_nodes, prog_edges),
+            ):
+                spec = {"kind": kind_name, "direction": "TB", "title": f"Kiểm thử {tag}", "nodes": nlist, "edges": elist}
+                sp = os.path.join(tmp, f"{tag}.json")
+                dp = os.path.join(tmp, f"{tag}.drawio")
+                svgp = os.path.join(tmp, f"{tag}.svg")
+                with open(sp, "w", encoding="utf-8") as fh:
+                    json.dump(spec, fh, ensure_ascii=False)
+                r_build = _run_script("iso5807_builder.py", [sp, "-o", dp, "--render-svg", svgp], cwd=tmp)
+                self.assertEqual(r_build.returncode, 0, r_build.stderr)
 
-            r_val = _run_script("validate_iso5807.py", [out_drawio, "--strict", "--score", "--json"], cwd=tmp)
-            self.assertEqual(r_val.returncode, 0, f"all26 strict failed: {r_val.stdout}\n{r_val.stderr}")
-            rep = json.loads(r_val.stdout)
-            self.assertTrue(rep["iso_compliant"])
-            self.assertEqual(rep["errors"], 0)
-            self.assertEqual(rep["warnings"], 0)
-            self.assertEqual(rep["readability_score"], 0)
+                r_val = _run_script("validate_iso5807.py", [dp, "--strict", "--score", "--json"], cwd=tmp)
+                self.assertEqual(r_val.returncode, 0, f"{tag} strict failed: {r_val.stdout}\n{r_val.stderr}")
+                rep = json.loads(r_val.stdout)
+                self.assertTrue(rep["iso_compliant"])
+                self.assertEqual(rep["errors"], 0)
+                self.assertEqual(rep["warnings"], 0)
+                self.assertEqual(rep["readability_score"], 0)
 
-            with open(out_svg, encoding="utf-8") as sf:
-                svg_txt = sf.read()
-            for expected_shape in ('data-shape="card"', 'data-shape="paper_tape"', 'data-shape="ellipsis"'):
-                self.assertIn(expected_shape, svg_txt)
+                svg_root = ET.parse(svgp).getroot()
+                svg_shapes = {
+                    el.get("data-cell-id"): el.get("data-shape")
+                    for el in svg_root.iter()
+                    if el.get("data-cell-id") and el.get("data-shape")
+                }
+                for node in nlist:
+                    self.assertEqual(
+                        svg_shapes.get(node["id"]),
+                        expected_svg_shapes[node["type"]],
+                        f"{tag}: SVG data-shape mismatch for node {node['id']} ({node['type']})",
+                    )
 
     def test_custom_preset_path_and_unknown_preset_rejection(self):
         spec = {
@@ -1208,6 +1247,209 @@ class TestTrackAISO5807SwimlaneCPM(unittest.TestCase):
             rep_bad = validate_iso5807.build_structured_report(bdp, strict=True)
             self.assertFalse(rep_bad["iso_compliant"])
             self.assertIn("W-ISO-CONTROL-TRANSFER", {d["code"] for d in rep_bad["diagnostics"]})
+
+    def test_v111_arrow_start_direction_respected_by_validator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. arrows="start" with from="start", to="p1" draws arrow INTO Start -> MUST fail E-ISO-START
+            bad_spec = {
+                "kind": "program-flowchart",
+                "title": "Mũi tên arrows=start đi ngược vào Start",
+                "nodes": [
+                    {"id": "start", "type": "terminator", "label": "Bắt đầu"},
+                    {"id": "p1", "type": "process", "label": "Xử lý"},
+                    {"id": "end", "type": "terminator", "label": "Kết thúc"},
+                ],
+                "edges": [
+                    {"id": "e1", "from": "start", "to": "p1", "arrows": "start"},
+                    {"id": "e2", "from": "p1", "to": "end"},
+                ],
+            }
+            bdp = os.path.join(tmp, "bad_start_arrow.drawio")
+            iso5807_builder.compile_spec_to_drawio(bad_spec).write(bdp, encoding="utf-8")
+            rep_bad = validate_iso5807.build_structured_report(bdp, strict=True)
+            self.assertFalse(rep_bad["iso_compliant"])
+            self.assertIn("E-ISO-START", {d["code"] for d in rep_bad["diagnostics"]})
+
+            # 2. Swapping endpoints with arrows="start" so arrows visually flow start -> p1 -> end MUST pass ISO!
+            good_spec = {
+                "kind": "program-flowchart",
+                "title": "Mũi tên arrows=start đúng chiều Start -> p1 -> End",
+                "nodes": [
+                    {"id": "start", "type": "terminator", "label": "Bắt đầu", "rank": 0},
+                    {"id": "p1", "type": "process", "label": "Xử lý", "rank": 1},
+                    {"id": "end", "type": "terminator", "label": "Kết thúc", "rank": 2},
+                ],
+                "edges": [
+                    {"id": "e1", "from": "p1", "to": "start", "arrows": "start"},
+                    {"id": "e2", "from": "end", "to": "p1", "arrows": "start"},
+                ],
+            }
+            gdp = os.path.join(tmp, "good_start_arrow.drawio")
+            gsvg = os.path.join(tmp, "good_start_arrow.svg")
+            iso5807_builder.compile_spec_to_drawio(good_spec).write(gdp, encoding="utf-8")
+            self.assertEqual(_run_script("drawio_render_svg.py", [gdp, "-o", gsvg], cwd=tmp).returncode, 0)
+            with open(gsvg, encoding="utf-8") as sf:
+                self.assertIn("arrow-start", sf.read())
+            rep_good = validate_iso5807.build_structured_report(gdp, strict=True, iso_only=True)
+            self.assertTrue(rep_good["iso_compliant"], rep_good["diagnostics"])
+            self.assertTrue(rep_good["passed"], rep_good["diagnostics"])
+            self.assertEqual(rep_good["errors"], 0)
+
+    def test_v111_database_renders_as_cylinder_and_classified_as_database(self):
+        spec = _eval1_payment_retry_spec(with_hints=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            sp = os.path.join(tmp, "pay.json")
+            dp = os.path.join(tmp, "pay.drawio")
+            svgp = os.path.join(tmp, "pay.svg")
+            with open(sp, "w", encoding="utf-8") as fh:
+                json.dump(spec, fh, ensure_ascii=False)
+            self.assertEqual(_run_script("iso5807_builder.py", [sp, "-o", dp, "--render-svg", svgp], cwd=tmp).returncode, 0)
+
+            # Verify validator classifies save_db as "database" (NOT "data")
+            drawio_root = ET.parse(dp).getroot()
+            save_db_cell = next(c for c in drawio_root.findall(".//mxCell") if c.get("id") == "save_db")
+            self.assertEqual(validate_iso5807._classify_iso_symbol(save_db_cell.get("style")), "database")
+
+            # Verify SVG renders save_db as cylinder (with <ellipse>) and NOT parallelogram!
+            svg_root = ET.parse(svgp).getroot()
+            save_db_g = next(el for el in svg_root.iter() if el.get("data-cell-id") == "save_db")
+            self.assertEqual(save_db_g.get("data-shape"), "cylinder")
+            self.assertTrue(
+                any(ch.tag.endswith("ellipse") for ch in save_db_g),
+                "database cylinder SVG group must contain an <ellipse> cap",
+            )
+
+    def test_v111_loop_limit_reversed_order_and_crossed_nesting_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Reversed: M_end -> work -> M_start MUST fail E-ISO-LOOP-PAIR
+            rev_spec = {
+                "kind": "program-flowchart",
+                "nodes": [
+                    {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                    {"id": "m_close", "type": "loop_limit_end", "label": "M", "loop_id": "M"},
+                    {"id": "w", "type": "process", "label": "Xử lý"},
+                    {"id": "m_open", "type": "loop_limit_start", "label": "M", "loop_id": "M"},
+                    {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                ],
+                "edges": [
+                    {"from": "s", "to": "m_close"}, {"from": "m_close", "to": "w"},
+                    {"from": "w", "to": "m_open"}, {"from": "m_open", "to": "e"},
+                ],
+            }
+            rp = os.path.join(tmp, "rev_loop.drawio")
+            iso5807_builder.compile_spec_to_drawio(rev_spec).write(rp, encoding="utf-8")
+            rep_rev = validate_iso5807.build_structured_report(rp, strict=True)
+            self.assertFalse(rep_rev["iso_compliant"], "Reversed loop end->work->start must fail ISO")
+            self.assertIn("E-ISO-LOOP-PAIR", {d["code"] for d in rep_rev["diagnostics"]})
+
+            # 2. Properly nested A_start -> B_start -> work -> B_end -> A_end MUST pass
+            good_nested = {
+                "kind": "program-flowchart",
+                "nodes": [
+                    {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                    {"id": "a1", "type": "loop_limit_start", "label": "A", "loop_id": "A"},
+                    {"id": "b1", "type": "loop_limit_start", "label": "B", "loop_id": "B"},
+                    {"id": "w", "type": "process", "label": "Xử lý"},
+                    {"id": "b2", "type": "loop_limit_end", "label": "B", "loop_id": "B"},
+                    {"id": "a2", "type": "loop_limit_end", "label": "A", "loop_id": "A"},
+                    {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                ],
+                "edges": [
+                    {"from": "s", "to": "a1"}, {"from": "a1", "to": "b1"},
+                    {"from": "b1", "to": "w"}, {"from": "w", "to": "b2"},
+                    {"from": "b2", "to": "a2"}, {"from": "a2", "to": "e"},
+                ],
+            }
+            gnp = os.path.join(tmp, "good_nested.drawio")
+            iso5807_builder.compile_spec_to_drawio(good_nested).write(gnp, encoding="utf-8")
+            rep_gn = validate_iso5807.build_structured_report(gnp, strict=True)
+            self.assertTrue(rep_gn["iso_compliant"] and rep_gn["passed"], rep_gn["diagnostics"])
+
+            # 3. Crossed / wrong-order closing: A_start -> B_start -> work -> A_end -> B_end MUST fail
+            bad_nested = json.loads(json.dumps(good_nested))
+            bad_nested["edges"] = [
+                {"from": "s", "to": "a1"}, {"from": "a1", "to": "b1"},
+                {"from": "b1", "to": "w"}, {"from": "w", "to": "a2"},
+                {"from": "a2", "to": "b2"}, {"from": "b2", "to": "e"},
+            ]
+            bnp = os.path.join(tmp, "bad_nested.drawio")
+            iso5807_builder.compile_spec_to_drawio(bad_nested).write(bnp, encoding="utf-8")
+            rep_bn = validate_iso5807.build_structured_report(bnp, strict=True)
+            self.assertFalse(rep_bn["iso_compliant"], "Crossed/interleaved nested loops A->B->A->B must fail")
+            self.assertTrue(
+                any(d["code"] == "E-ISO-LOOP-PAIR" and "B" in d["message"] for d in rep_bn["diagnostics"]),
+                rep_bn["diagnostics"],
+            )
+
+    def test_v111_system_resources_linkage_and_iso5807_s11_symbol_matrix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Detached clusters in system-resources (p1->p2 disconnected from d1->d2) MUST fail E-ISO-RESOURCES
+            detached_res = {
+                "kind": "system-resources",
+                "title": "Cụm xử lý tách rời cụm dữ liệu",
+                "nodes": [
+                    {"id": "p1", "type": "process", "label": "Chương trình 1"},
+                    {"id": "p2", "type": "process", "label": "Chương trình 2"},
+                    {"id": "d1", "type": "direct_data", "label": "Đĩa từ 1"},
+                    {"id": "d2", "type": "document", "label": "Báo cáo"},
+                ],
+                "edges": [
+                    {"from": "p1", "to": "p2"},
+                    {"from": "d1", "to": "d2"},
+                ],
+            }
+            drp = os.path.join(tmp, "detached_res.drawio")
+            iso5807_builder.compile_spec_to_drawio(detached_res).write(drp, encoding="utf-8")
+            rep_dr = validate_iso5807.build_structured_report(drp, strict=True)
+            self.assertFalse(rep_dr["iso_compliant"])
+            self.assertIn("E-ISO-RESOURCES", {d["code"] for d in rep_dr["diagnostics"]})
+
+            # 2. Program flowchart using 'card' (disallowed in §11 for program-flowchart) MUST fail E-ISO-SYMBOL-CHART
+            prog_card = {
+                "kind": "program-flowchart",
+                "nodes": [
+                    {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                    {"id": "c", "type": "card", "label": "Thẻ dữ liệu"},
+                    {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                ],
+                "edges": [{"from": "s", "to": "c"}, {"from": "c", "to": "e"}],
+            }
+            pcp = os.path.join(tmp, "prog_card.drawio")
+            iso5807_builder.compile_spec_to_drawio(prog_card).write(pcp, encoding="utf-8")
+            rep_pc = validate_iso5807.build_structured_report(pcp, strict=True)
+            self.assertFalse(rep_pc["iso_compliant"])
+            sym_diags = [d for d in rep_pc["diagnostics"] if d["code"] == "E-ISO-SYMBOL-CHART"]
+            self.assertEqual(len(sym_diags), 1, rep_pc["diagnostics"])
+            self.assertEqual(sym_diags[0]["subject"], "c")
+            self.assertEqual(sym_diags[0].get("clause"), "ISO 5807:1985 §11")
+
+            # 3. Same 'card' in system-flowchart (§6) MUST pass ISO §11 cleanly!
+            sys_card = dict(prog_card, kind="system-flowchart")
+            scp = os.path.join(tmp, "sys_card.drawio")
+            iso5807_builder.compile_spec_to_drawio(sys_card).write(scp, encoding="utf-8")
+            rep_sc = validate_iso5807.build_structured_report(scp, strict=True)
+            self.assertTrue(rep_sc["iso_compliant"] and rep_sc["passed"], rep_sc["diagnostics"])
+
+            # 4. Data flowchart (§4) using Decision (disallowed in §11) MUST fail E-ISO-SYMBOL-CHART
+            data_dec = {
+                "kind": "data-flowchart",
+                "nodes": [
+                    {"id": "d_in", "type": "document", "label": "Chứng từ vào"},
+                    {"id": "dec", "type": "decision", "label": "Hợp lệ?"},
+                    {"id": "d_ok", "type": "document", "label": "Chứng từ đạt"},
+                    {"id": "d_no", "type": "document", "label": "Chứng từ lỗi"},
+                ],
+                "edges": [
+                    {"from": "d_in", "to": "dec"},
+                    {"from": "dec", "to": "d_ok", "label": "Có"},
+                    {"from": "dec", "to": "d_no", "label": "Không"},
+                ],
+            }
+            ddp = os.path.join(tmp, "data_dec.drawio")
+            iso5807_builder.compile_spec_to_drawio(data_dec).write(ddp, encoding="utf-8")
+            rep_dd = validate_iso5807.build_structured_report(ddp, strict=True)
+            self.assertFalse(rep_dd["iso_compliant"])
+            self.assertIn("E-ISO-SYMBOL-CHART", {d["code"] for d in rep_dd["diagnostics"]})
 
 
 class TestTrackARepurposeViewerRunbookAndRender(unittest.TestCase):
@@ -2050,7 +2292,7 @@ class TestDesignSystemHygieneAndErrorHandling(unittest.TestCase):
             "devbox" + "://",
         ]
         for root_dir, dirs, files in os.walk(SKILL_DIR):
-            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", ".ruff_cache", ".pytest_cache")]
             for fn in files:
                 if fn.endswith((".gz", ".pyc", ".png")):
                     continue

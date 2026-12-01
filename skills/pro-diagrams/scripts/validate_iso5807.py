@@ -95,6 +95,7 @@ RULE_CLAUSES = {
     "W-ISO-ORPHAN": "ISO 5807:1985 §9.3.1 / §10.2.1",
     "W-ISO-CONTROL-TRANSFER": "ISO 5807:1985 §9.3.2.1",
     "E-ISO-RESOURCES": "ISO 5807:1985 §8",
+    "E-ISO-SYMBOL-CHART": "ISO 5807:1985 §11",
     "W-ISO-FLOW-DIR": "ISO 5807:1985 §10.2.1.1 / §10.2.1.2",
     "W-ISO-SWIMLANE-CROSS": "Pro. Diagrams Swimlane Layout",
     "W-ISO-WCAG-CONTRAST": "WCAG 2.1 AA (SC 1.4.3)",
@@ -113,12 +114,36 @@ RULE_CATEGORIES = {
     "W-ISO-ORPHAN": "iso",
     "W-ISO-CONTROL-TRANSFER": "iso",
     "E-ISO-RESOURCES": "iso",
+    "E-ISO-SYMBOL-CHART": "iso",
     "I-LAYOUT-DECISION-FANOUT": "layout",
     "W-ISO-FLOW-DIR": "layout",
     "W-ISO-SWIMLANE-CROSS": "layout",
     "W-ISO-WCAG-CONTRAST": "contrast",
     "W-COMPRESSED": "structure",
 }
+
+_ALLOWED_CHARTS_CACHE = None
+
+
+def _load_allowed_charts():
+    """Load ISO 5807:1985 §11 allowed chart types per symbol from data/iso5807-shapes.json."""
+    global _ALLOWED_CHARTS_CACHE
+    if _ALLOWED_CHARTS_CACHE is not None:
+        return _ALLOWED_CHARTS_CACHE
+    shapes_path = os.path.join(os.path.dirname(HERE), "data", "iso5807-shapes.json")
+    mapping = {}
+    try:
+        with open(shapes_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        for sym_key, info in (data.get("symbols") or {}).items():
+            charts = info.get("allowed_charts")
+            if isinstance(charts, list):
+                mapping[sym_key] = list(charts)
+    except OSError:
+        pass
+    _ALLOWED_CHARTS_CACHE = mapping
+    return mapping
+
 
 _REF_PAGE_RE = re.compile(
     r"(?:đến|tới|sang|từ|xem|to|from|see)\s+(?:trang|page|p\.?)\s*[:#]?\s*([^\s,;()\[\]]+)",
@@ -219,58 +244,65 @@ def _is_container_or_chrome(cell, style):
     return False
 
 
+_EXACT_ISO_SHAPES = {
+    "mxgraph.flowchart.terminator": "terminator",
+    "mxgraph.flowchart.on-page_reference": "on_page_connector",
+    "ellipse": "ellipse_nonstandard",
+    "mxgraph.flowchart.decision": "decision",
+    "rhombus": "decision",
+    "offpageconnector": "off_page_connector",
+    "mxgraph.flowchart.off-page_reference": "off_page_connector",
+    "mxgraph.flowchart.annotation_1": "annotation",
+    "mxgraph.flowchart.annotation_2": "annotation",
+    "note": "annotation",
+    "mxgraph.flowchart.parallel_mode": "parallel_mode",
+    "mxgraph.flowchart.delay": "delay",
+    "delay": "delay",
+    "parallelogram": "data",
+    "mxgraph.flowchart.data": "data",
+    "mxgraph.flowchart.multi-document": "multi_document",
+    "mxgraph.flowchart.document": "document",
+    "mxgraph.flowchart.document2": "document",
+    "document": "document",
+    "mxgraph.flowchart.database": "database",
+    "cylinder": "database",
+    "cylinder3": "database",
+    "mxgraph.flowchart.direct_data": "direct_data",
+    "mxgraph.flowchart.stored_data": "stored_data",
+    "datastorage": "stored_data",
+    "mxgraph.flowchart.sequential_data": "sequential_data",
+    "internalstorage": "internal_storage",
+    "card": "card",
+    "mxgraph.flowchart.card": "card",
+    "tape": "paper_tape",
+    "mxgraph.flowchart.paper_tape": "paper_tape",
+    "mxgraph.flowchart.punched_tape": "paper_tape",
+    "manualinput": "manual_input",
+    "mxgraph.flowchart.manual_input": "manual_input",
+    "mxgraph.flowchart.display": "display",
+    "display": "display",
+    "trapezoid": "manual_operation",
+    "hexagon": "preparation",
+    "process": "predefined_process",
+    "mxgraph.flowchart.predefined_process": "predefined_process",
+}
+
+
 def _classify_iso_symbol(style):
-    st = (style or "").lower()
-    if "isosymbol=ellipsis" in st:
+    if (_style_val(style, "isoSymbol") or "").strip().lower() == "ellipsis":
         return "ellipsis"
-    if "mxgraph.flowchart.terminator" in st or ("rounded=1" in st and "arcsize=50" in st):
-        return "terminator"
-    if "on-page_reference" in st:
-        return "on_page_connector"
-    if "ellipse" in st:
-        return "ellipse_nonstandard"
-    if "mxgraph.flowchart.decision" in st or st.startswith("rhombus") or "shape=rhombus" in st:
+    sh = (_style_val(style, "shape") or "").strip().lower()
+    if sh == "mxgraph.flowchart.loop_limit":
+        return "loop_limit_end" if (_style_val(style, "flipV") or "").strip() == "1" else "loop_limit_start"
+    if sh in _EXACT_ISO_SHAPES:
+        return _EXACT_ISO_SHAPES[sh]
+    flags = {part.strip().lower() for part in (style or "").split(";") if part.strip() and "=" not in part}
+    if "rhombus" in flags:
         return "decision"
-    if "offpageconnector" in st:
-        return "off_page_connector"
-    if "mxgraph.flowchart.annotation" in st or "shape=note" in st:
-        return "annotation"
-    if "mxgraph.flowchart.loop_limit" in st:
-        return "loop_limit_end" if "flipv=1" in st else "loop_limit_start"
-    if "mxgraph.flowchart.parallel_mode" in st:
-        return "parallel_mode"
-    if "mxgraph.flowchart.delay" in st or "shape=delay" in st:
-        return "delay"
-    if "shape=parallelogram" in st or "mxgraph.flowchart.data" in st:
-        return "data"
-    if "mxgraph.flowchart.multi-document" in st or "multi-document" in st:
-        return "multi_document"
-    if "mxgraph.flowchart.document" in st or "shape=document" in st:
-        return "document"
-    if "mxgraph.flowchart.database" in st or "shape=cylinder" in st:
-        return "database"
-    if "mxgraph.flowchart.direct_data" in st:
-        return "direct_data"
-    if "mxgraph.flowchart.stored_data" in st or "shape=datastorage" in st:
-        return "stored_data"
-    if "mxgraph.flowchart.sequential_data" in st:
-        return "sequential_data"
-    if "shape=internalstorage" in st:
-        return "internal_storage"
-    if "shape=card" in st or "mxgraph.flowchart.card" in st:
-        return "card"
-    if "shape=tape" in st or "paper_tape" in st or "punched_tape" in st:
-        return "paper_tape"
-    if "shape=manualinput" in st:
-        return "manual_input"
-    if "mxgraph.flowchart.display" in st or "shape=display" in st:
-        return "display"
-    if "shape=trapezoid" in st:
-        return "manual_operation"
-    if "shape=hexagon" in st:
-        return "preparation"
-    if "shape=process" in st or "predefined" in st:
-        return "predefined_process"
+    if "ellipse" in flags:
+        return "ellipse_nonstandard"
+    if (_style_val(style, "rounded") or "").strip() == "1" and (_style_val(style, "arcSize") or "").strip() == "50":
+        return "terminator"
     return "process"
 
 
@@ -289,10 +321,18 @@ def _extract_ref_page(style, annot_texts):
     return None
 
 
-def _is_bidirectional_edge(style):
+def _resolve_edge_flow(style, src, tgt):
+    """Derive effective (flow_src, flow_tgt, is_bidi) from startArrow and endArrow."""
     sa = (_style_val(style, "startArrow") or "none").lower()
     ea = (_style_val(style, "endArrow") or "block").lower()
-    return sa not in ("", "none") and ea not in ("", "none")
+    has_start = sa not in ("", "none")
+    has_end = ea not in ("", "none")
+    if has_start and has_end:
+        return src, tgt, True
+    if has_start and not has_end:
+        # Arrow tip is at source -> visual & semantic flow runs from target into source
+        return tgt, src, False
+    return src, tgt, False
 
 
 def _extract_loop_start_id(style, lbl):
@@ -388,17 +428,21 @@ def _parse_page_data(page, page_idx, requested_type="auto"):
             if annotations[tgt]:
                 node_annot_texts[src].append(annotations[tgt])
             continue
-        if src in annotations or tgt in annotations or ("dashed=1" in st and "endArrow=none" in st and "isoLine=" not in st):
+        sa_low = (_style_val(st, "startArrow") or "none").lower()
+        ea_low = (_style_val(st, "endArrow") or "block").lower()
+        if src in annotations or tgt in annotations or (
+            "dashed=1" in st and sa_low in ("", "none") and ea_low in ("", "none") and "isoLine=" not in st
+        ):
             continue
         lbl = _clean_text(c.get("value")) or child_edge_labels.get(eid, "")
         if src in flow_nodes and tgt in flow_nodes:
-            is_bidi = _is_bidirectional_edge(st)
-            flow_edges.append((eid, src, tgt, lbl, c, st, is_bidi))
-            out_edges[src].append((eid, tgt, lbl, c, st, is_bidi))
-            in_edges[tgt].append((eid, src, lbl, c, st, is_bidi))
+            fsrc, ftgt, is_bidi = _resolve_edge_flow(st, src, tgt)
+            flow_edges.append((eid, fsrc, ftgt, lbl, c, st, is_bidi))
+            out_edges[fsrc].append((eid, ftgt, lbl, c, st, is_bidi))
+            in_edges[ftgt].append((eid, fsrc, lbl, c, st, is_bidi))
             if is_bidi:
-                bidi_neighbors[src].add(tgt)
-                bidi_neighbors[tgt].add(src)
+                bidi_neighbors[fsrc].add(ftgt)
+                bidi_neighbors[ftgt].add(fsrc)
 
     return {
         "page": page,
@@ -603,7 +647,9 @@ def check_iso5807_document(pages, diagram_type="auto"):
         by_id = p["by_id"]
         swimlanes = p["swimlanes"]
 
-        # 2a. W-ISO-STYLE-STRICT: ellipse used instead of stadium terminator
+        # 2a. W-ISO-STYLE-STRICT & E-ISO-SYMBOL-CHART (§11 consolidated symbol table)
+        allowed_charts_map = _load_allowed_charts()
+        chart_key_s11 = "system-flowchart" if dtype == "swimlane" else dtype
         for nid, (c, kind, st, lbl) in flow_nodes.items():
             if kind in PROCESS_KINDS:
                 doc_has_process = True
@@ -614,6 +660,16 @@ def check_iso5807_document(pages, diagram_type="auto"):
                     "W-ISO-STYLE-STRICT", "warning", nid,
                     f"node {nid!r} ({lbl!r}) uses 'ellipse' instead of ISO 5807:1985 §9.4.2 stadium terminator",
                     "replace 'ellipse;' with 'shape=mxgraph.flowchart.terminator;whiteSpace=wrap;html=1;'",
+                    page_name=pname,
+                ))
+            elif kind in allowed_charts_map and chart_key_s11 not in allowed_charts_map[kind]:
+                allowed_list = ", ".join(allowed_charts_map[kind])
+                all_errors.append(_iso_diag(
+                    "E-ISO-SYMBOL-CHART", "error", nid,
+                    f"symbol {kind!r} on node {nid!r} ({lbl!r}) is not permitted in ISO 5807:1985 {dtype!r} "
+                    f"per §11 (allowed chart types: {allowed_list})",
+                    f"use a symbol permitted in {dtype!r} (e.g. 'data' for general I/O in program-flowchart) "
+                    f"or switch diagram type to one of: {allowed_list}",
                     page_name=pname,
                 ))
 
@@ -950,6 +1006,44 @@ def check_iso5807_document(pages, diagram_type="auto"):
                 "include at least one process/manual_operation unit connected to data/storage/device symbols",
                 page_name=first_pname,
             ))
+        else:
+            # Verify processing units and data/storage units are actually linked (no detached clusters)
+            node_kinds_global = {
+                (p["page_idx"], nid): (kind, p["page_name"])
+                for p in non_empty_pages
+                for nid, (_, kind, _, _) in p["flow_nodes"].items()
+            }
+            undir_adj = defaultdict(set)
+            for src_k, nxts in global_virtual_adj.items():
+                for nxt_k in nxts:
+                    undir_adj[src_k].add(nxt_k)
+                    undir_adj[nxt_k].add(src_k)
+            seen_comp = set()
+            for start_k in node_kinds_global:
+                if start_k in seen_comp:
+                    continue
+                comp = []
+                q = [start_k]
+                while q:
+                    cur_k = q.pop()
+                    if cur_k in seen_comp:
+                        continue
+                    seen_comp.add(cur_k)
+                    comp.append(cur_k)
+                    for nb in undir_adj.get(cur_k, ()):
+                        if nb not in seen_comp and nb in node_kinds_global:
+                            q.append(nb)
+                comp_has_proc = any(node_kinds_global[k][0] in PROCESS_KINDS for k in comp)
+                comp_has_data = any(node_kinds_global[k][0] in DATA_MEDIA_KINDS for k in comp)
+                if comp_has_proc != comp_has_data:
+                    comp_ids = sorted(k[1] for k in comp)
+                    role_desc = "processing unit(s) without linked data/storage" if comp_has_proc else "data/storage unit(s) without linked processing unit"
+                    all_errors.append(_iso_diag(
+                        "E-ISO-RESOURCES", "error", ",".join(comp_ids),
+                        f"system-resources component [{', '.join(comp_ids)}] has {role_desc} (ISO 5807:1985 §8)",
+                        "connect processing units directly or via valid resource flowlines to their data/storage units",
+                        page_name=node_kinds_global[comp[0]][1],
+                    ))
     elif doc_dtype == "program-network":
         if not doc_has_process:
             all_errors.append(_iso_diag(
@@ -1014,6 +1108,129 @@ def check_iso5807_document(pages, diagram_type="auto"):
                         "connect this node to the active control backbone or to a reachable process",
                         page_name=pname,
                     ))
+
+    # 5. Loop Limit directed ordering & LIFO nesting validation (ISO 5807:1985 §9.2.2.6)
+    loop_start_id_at = {}     # (p_idx, nid) -> (lid, page_name)
+    loop_end_cands_at = {}    # (p_idx, nid) -> (cands, page_name)
+    ends_by_cand = defaultdict(set)
+    for p in non_empty_pages:
+        p_idx = p["page_idx"]
+        pname = p["page_name"]
+        for nid, (_, kind, st, lbl) in p["flow_nodes"].items():
+            if kind == "loop_limit_start":
+                lid, _ = _extract_loop_start_id(st, lbl)
+                if lid:
+                    loop_start_id_at[(p_idx, nid)] = (lid, pname)
+            elif kind == "loop_limit_end":
+                cands, _ = _extract_loop_end_candidates(st, lbl)
+                if cands:
+                    loop_end_cands_at[(p_idx, nid)] = (cands, pname)
+                    for cand in cands:
+                        ends_by_cand[cand].add((p_idx, nid))
+
+    if loop_start_id_at or loop_end_cands_at:
+        reported_loop_order = set()
+
+        # 5a. Every loop_limit_start(L) MUST have a directed path to a matching loop_limit_end(L)
+        for s_key, (lid, pname) in loop_start_id_at.items():
+            matching_ends = ends_by_cand.get(lid, set())
+            if not matching_ends:
+                continue  # Already reported as unmatched in Section 2d
+            vis = set()
+            q = list(global_virtual_adj.get(s_key, ()))
+            reached_end = False
+            while q:
+                cur = q.pop()
+                if cur in matching_ends:
+                    reached_end = True
+                    break
+                if cur in vis:
+                    continue
+                vis.add(cur)
+                for nxt in global_virtual_adj.get(cur, ()):
+                    if nxt not in vis:
+                        q.append(nxt)
+            if not reached_end:
+                rkey = ("unreachable_end", s_key, lid)
+                if rkey not in reported_loop_order:
+                    reported_loop_order.add(rkey)
+                    all_errors.append(_iso_diag(
+                        "E-ISO-LOOP-PAIR", "error", s_key[1],
+                        f"loop_limit_start {s_key[1]!r} (loop {lid!r}) has no directed path to a matching "
+                        f"loop_limit_end (ISO 5807:1985 §9.2.2.6)",
+                        "ensure flow proceeds from loop_limit_start through the loop body to the matching loop_limit_end",
+                        page_name=pname,
+                    ))
+
+        # 5b. LIFO nesting traversal from Start seeds (catches reversed M_end->M_start & crossed A_start->B_start->A_end->B_end)
+        loop_seeds = list(seed_nodes)
+        if not loop_seeds:
+            loop_seeds = [
+                (p["page_idx"], nid)
+                for p in non_empty_pages
+                for nid in p["flow_nodes"]
+                if len(global_virtual_rev.get((p["page_idx"], nid), ())) == 0
+            ]
+        visited_states = set()
+        dfs_stack = [(sk, ()) for sk in loop_seeds]
+        while dfs_stack:
+            cur_k, open_loops = dfs_stack.pop()
+            state = (cur_k, open_loops)
+            if state in visited_states or len(open_loops) > 16:
+                continue
+            visited_states.add(state)
+
+            next_loops = open_loops
+            if cur_k in loop_start_id_at:
+                lid, pname = loop_start_id_at[cur_k]
+                if lid in open_loops:
+                    rkey = ("reenter", cur_k, lid)
+                    if rkey not in reported_loop_order:
+                        reported_loop_order.add(rkey)
+                        all_errors.append(_iso_diag(
+                            "E-ISO-LOOP-PAIR", "error", cur_k[1],
+                            f"loop_limit_start {cur_k[1]!r} re-enters already open loop {lid!r} before closing it "
+                            f"(ISO 5807:1985 §9.2.2.6)",
+                            "close the active loop with its matching loop_limit_end before opening another loop with the same ID",
+                            page_name=pname,
+                        ))
+                    continue
+                next_loops = open_loops + (lid,)
+            elif cur_k in loop_end_cands_at:
+                cands, pname = loop_end_cands_at[cur_k]
+                if not open_loops:
+                    lid_disp = cands[0]
+                    rkey = ("close_before_open", cur_k, lid_disp)
+                    if rkey not in reported_loop_order:
+                        reported_loop_order.add(rkey)
+                        all_errors.append(_iso_diag(
+                            "E-ISO-LOOP-PAIR", "error", cur_k[1],
+                            f"loop_limit_end {cur_k[1]!r} (loop {lid_disp!r}) is reached before its matching "
+                            f"loop_limit_start (ISO 5807:1985 §9.2.2.6)",
+                            "place loop_limit_start upstream of the loop body and loop_limit_end downstream",
+                            page_name=pname,
+                        ))
+                    continue
+                if open_loops[-1] not in cands:
+                    lid_disp = cands[0]
+                    inner_lid = open_loops[-1]
+                    rkey = ("bad_nesting", cur_k, lid_disp, inner_lid)
+                    if rkey not in reported_loop_order:
+                        reported_loop_order.add(rkey)
+                        all_errors.append(_iso_diag(
+                            "E-ISO-LOOP-PAIR", "error", cur_k[1],
+                            f"loop_limit_end {cur_k[1]!r} closes loop {lid_disp!r} while inner loop {inner_lid!r} "
+                            f"is still open (improperly nested loops; ISO 5807:1985 §9.2.2.6)",
+                            f"close inner loop {inner_lid!r} before closing outer loop {lid_disp!r} (LIFO nesting)",
+                            page_name=pname,
+                        ))
+                    continue
+                next_loops = open_loops[:-1]
+
+            for nxt in global_virtual_adj.get(cur_k, ()):
+                nxt_state = (nxt, next_loops)
+                if nxt_state not in visited_states:
+                    dfs_stack.append(nxt_state)
 
     return all_errors, all_warns, all_hints, doc_dtype
 

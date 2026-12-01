@@ -101,61 +101,71 @@ def _wrap_rich_lines(rich_lines, box_w, base_fsize, shape_kind):
     return out
 
 
+_EXACT_SHAPE_MAP = {
+    "swimlane": "swimlane",
+    "rhombus": "diamond",
+    "mxgraph.flowchart.decision": "diamond",
+    "mxgraph.flowchart.terminator": "stadium",
+    "parallelogram": "parallelogram",
+    "mxgraph.flowchart.data": "parallelogram",
+    "process": "predefined",
+    "mxgraph.flowchart.predefined_process": "predefined",
+    "mxgraph.flowchart.document": "document",
+    "mxgraph.flowchart.document2": "document",
+    "document": "document",
+    "mxgraph.flowchart.multi-document": "multi_document",
+    "mxgraph.flowchart.database": "cylinder",
+    "cylinder": "cylinder",
+    "cylinder3": "cylinder",
+    "mxgraph.flowchart.direct_data": "direct_data",
+    "mxgraph.flowchart.stored_data": "stored_data",
+    "datastorage": "stored_data",
+    "mxgraph.flowchart.sequential_data": "sequential_data",
+    "internalstorage": "internal_storage",
+    "card": "card",
+    "mxgraph.flowchart.card": "card",
+    "tape": "paper_tape",
+    "mxgraph.flowchart.paper_tape": "paper_tape",
+    "mxgraph.flowchart.punched_tape": "paper_tape",
+    "hexagon": "hexagon",
+    "manualinput": "manual_input",
+    "mxgraph.flowchart.manual_input": "manual_input",
+    "mxgraph.flowchart.on-page_reference": "circle",
+    "ellipse": "circle",
+    "offpageconnector": "off_page",
+    "mxgraph.flowchart.off-page_reference": "off_page",
+    "mxgraph.flowchart.delay": "delay",
+    "delay": "delay",
+    "mxgraph.flowchart.display": "display",
+    "display": "display",
+    "mxgraph.flowchart.parallel_mode": "parallel_mode",
+    "mxgraph.flowchart.annotation_1": "annotation",
+    "mxgraph.flowchart.annotation_2": "annotation",
+    "note": "annotation",
+}
+
+
 def _detect_shape(st):
     flags = st["_flags"]
-    sh = (st.get("shape") or "").lower()
-    if (st.get("isoSymbol") or "").lower() == "ellipsis":
+    sh = (st.get("shape") or "").strip().lower()
+    if (st.get("isoSymbol") or "").strip().lower() == "ellipsis":
         return "ellipsis"
     if "swimlane" in flags or sh == "swimlane":
         return "swimlane"
     if "text" in flags:
         return "text"
-    if "mxgraph.flowchart.terminator" in sh or (st.get("rounded") == "1" and float(st.get("arcSize", 0) or 0) >= 40):
-        return "stadium"
-    if "mxgraph.flowchart.decision" in sh or "rhombus" in flags or sh == "rhombus":
-        return "diamond"
-    if sh == "parallelogram" or "mxgraph.flowchart.data" in sh:
-        return "parallelogram"
-    if sh == "process" or "predefined" in sh:
-        return "predefined"
-    if "multi-document" in sh:
-        return "multi_document"
-    if "document" in sh:
-        return "document"
-    if "database" in sh or "cylinder" in sh:
-        return "cylinder"
-    if "direct_data" in sh:
-        return "direct_data"
-    if "stored_data" in sh or sh == "datastorage":
-        return "stored_data"
-    if "sequential_data" in sh:
-        return "sequential_data"
-    if sh == "internalstorage":
-        return "internal_storage"
-    if sh == "card" or "mxgraph.flowchart.card" in sh:
-        return "card"
-    if sh == "tape" or "paper_tape" in sh or "punched_tape" in sh:
-        return "paper_tape"
-    if sh == "hexagon":
-        return "hexagon"
     if sh == "trapezoid":
         return "manual_op" if st.get("flipV") == "1" else "trapezoid"
-    if sh == "manualinput":
-        return "manual_input"
-    if "on-page_reference" in sh or "ellipse" in flags or sh == "ellipse":
-        return "circle"
-    if sh == "offpageconnector":
-        return "off_page"
-    if "loop_limit" in sh:
+    if sh == "mxgraph.flowchart.loop_limit":
         return "loop_end" if st.get("flipV") == "1" else "loop_start"
-    if "delay" in sh:
-        return "delay"
-    if "display" in sh:
-        return "display"
-    if "parallel_mode" in sh:
-        return "parallel_mode"
-    if "annotation" in sh:
-        return "annotation"
+    if sh in _EXACT_SHAPE_MAP:
+        return _EXACT_SHAPE_MAP[sh]
+    if "rhombus" in flags:
+        return "diamond"
+    if "ellipse" in flags:
+        return "circle"
+    if st.get("rounded") == "1" and float(st.get("arcSize", 0) or 0) >= 40:
+        return "stadium"
     return "rounded_rect" if st.get("rounded") == "1" else "rect"
 
 

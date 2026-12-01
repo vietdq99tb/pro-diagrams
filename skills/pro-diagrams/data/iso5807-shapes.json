@@ -71,7 +71,7 @@
       "iso_section": "ISO 5807:1985 §9.4.2",
       "category": "special",
       "origin": "iso5807",
-      "allowed_charts": ["data-flowchart", "program-flowchart", "system-flowchart", "program-network", "system-resources"],
+      "allowed_charts": ["data-flowchart", "program-flowchart", "system-flowchart"],
       "drawio_style": "shape=mxgraph.flowchart.terminator;whiteSpace=wrap;html=1;",
       "svg_primitive": "stadium",
       "default_width": 130,

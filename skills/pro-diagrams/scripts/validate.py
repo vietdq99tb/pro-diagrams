@@ -42,6 +42,7 @@ Usage: python3 validate.py <file.drawio> [--strict] [--json]
 """
 import argparse
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -396,7 +397,21 @@ def check_page(diagram):
         # An edge with no target attribute is not an exit: the branch goes
         # nowhere, and E-DANGLING-END only flags nonexistent target ids.
         if c.get("edge") == "1" and c.get("source") and c.get("target"):
-            out_edges.setdefault(c.get("source"), set()).add(c.get("target"))
+            src, tgt = c.get("source"), c.get("target")
+            st_low = (c.get("style") or "").lower()
+            m_sa = re.search(r"(?:^|;)\s*startarrow=([^;]*)", st_low)
+            m_ea = re.search(r"(?:^|;)\s*endarrow=([^;]*)", st_low)
+            sa = m_sa.group(1).strip() if m_sa else "none"
+            ea = m_ea.group(1).strip() if m_ea else "block"
+            has_start = sa not in ("", "none")
+            has_end = ea not in ("", "none")
+            if has_start and not has_end:
+                out_edges.setdefault(tgt, set()).add(src)
+            elif has_start and has_end:
+                out_edges.setdefault(src, set()).add(tgt)
+                out_edges.setdefault(tgt, set()).add(src)
+            else:
+                out_edges.setdefault(src, set()).add(tgt)
     for c in cells:
         if c.get("vertex") == "1" and is_decision(c):
             n = len(out_edges.get(c.get("id"), ()))

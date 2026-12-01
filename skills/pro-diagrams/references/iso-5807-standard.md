@@ -38,12 +38,12 @@ Khi dùng `scripts/iso5807_builder.py`, khai báo `"type"` theo đúng bảng sa
 | `paper_tape` *(alias `punched_tape`)* | Punched / Paper Tape (`§9.1.2.7`) | Dữ liệu | A, C, D, E | Dữ liệu lưu trên băng giấy đục lỗ / băng ghi vật lý (đỉnh & đáy lượn sóng). |
 | `display` | Display (`§9.1.2.8`) | Dữ liệu | A, C, D, E | Hiển thị thông tin, kết quả tra cứu, cảnh báo lên màn hình. |
 | `process` | Process (`§9.2.1`) | Xử lý | A, B, C, D, E | Bước xử lý, tính toán, chương trình hoặc thao tác nghiệp vụ cụ thể. |
-| `predefined_process` | Predefined Process (`§9.2.2.1`) | Xử lý | B, C, D | Gọi quy trình con / module / hàm đã định nghĩa riêng. |
+| `predefined_process` | Predefined Process (`§9.2.2.1`) | Xử lý | B, C | Gọi quy trình con / module / hàm đã định nghĩa riêng. |
 | `manual_operation` | Manual Operation (`§9.2.2.2`) | Xử lý | A, C, E | Thao tác thủ công của con người (kiểm đếm, ký tay, lưu hồ sơ). |
 | `preparation` | Preparation (`§9.2.2.3`) | Xử lý | B, C | Khởi tạo biến, thiết lập tham số hoặc chuẩn bị môi trường. |
 | `decision` | Decision (`§9.2.2.4` & `§10.3.1`) | Xử lý | B, C | Kiểm tra rẽ nhánh: **duy nhất 1 lối vào (`in=1`)**, **≥ 2 lối ra**, 100% nhánh có nhãn. Hỗ trợ rẽ nhiều nhánh (ví dụ 5 nhánh) qua thân chung `"branch_style": "stem"` (tự bật khi `> 3` nhánh tiến theo `§10.3.1(b)`). |
 | `parallel_mode` | Parallel Mode (`§9.2.2.5`) | Xử lý | B, C | Hai vạch ngang song song đánh dấu tách (`fork`) hoặc đồng bộ gom (`join`). |
-| `loop_limit_start` / `loop_limit_end` | Loop Limit (`§9.2.2.6`) | Xử lý | B | Mở và đóng khối lặp. Khai báo `"loop_id": "L"` (hoặc đặt mã ở dòng đầu nút mở và dòng đầu/cuối nút đóng); validator kiểm tra khớp từng mã riêng kể cả vòng lồng nhau. |
+| `loop_limit_start` / `loop_limit_end` | Loop Limit (`§9.2.2.6`) | Xử lý | B | Mở và đóng khối lặp. Khai báo `"loop_id": "L"` (hoặc đặt mã ở dòng đầu nút mở và dòng đầu/cuối nút đóng); validator kiểm tra khớp từng mã, thứ tự đường đi từ mở → đóng và thứ tự lồng nhau LIFO. |
 | `on_page_connector` | Connector (`§9.4.1` & `§10.2.2`) | Đặc biệt | A, B, C, D, E | Nút tròn nhỏ ghép cặp theo mã (`A` → `A` cùng trang hoặc `λ1` xuyên trang kèm `"ref_page": "3.2"` và chú thích `"Đến trang 3.2"` / `"Từ trang 1.4"`). |
 | `terminator` | Terminator (`§9.4.2`) | Đặc biệt | A, B, C | Điểm **Bắt đầu** (`in=0, out>=1`) và **Kết thúc** (`in>=1, out=0`) dạng viên thuốc. |
 | `annotation` | Annotation (`§9.4.3`) | Đặc biệt | A, B, C, D, E | Chú thích mở ngoặc `[` + dây đứt không mũi tên gắn qua `"attach_to"`. |
@@ -57,7 +57,7 @@ Khi dùng `scripts/iso5807_builder.py`, khai báo `"type"` theo đúng bảng sa
 
 | Thuộc tính cạnh trong JSON | Điều khoản ISO 5807:1985 | Biểu diễn `.drawio` & `.svg` | Ứng dụng điển hình |
 |---|---|---|---|
-| *(mặc định)* `arrows: "end"` | Flowline (`§9.3.1`) | Đường liền 1 đầu mũi tên (`endArrow=block`) | Luồng điều khiển và luồng dữ liệu một chiều. |
+| *(mặc định)* `arrows: "end"` | Flowline (`§9.3.1`) | Đường liền 1 đầu mũi tên (`endArrow=block`) | Luồng điều khiển và luồng dữ liệu một chiều (cả `arrows: "start"` đều được validator suy chiều thực tế từ `startArrow`/`endArrow`). |
 | `bidirectional: true` *(hoặc `arrows: "both"`)* | Bidirectional Flowline (`§9.3.1` & `§10.2.1`) | Một đường duy nhất có **2 đầu mũi tên** (`startArrow=block;endArrow=block;`) | Quan hệ đọc/ghi tệp trực tiếp trong Lưu đồ hệ thống (**C**), Mạng chương trình (**D**) và Tài nguyên hệ thống (**E**). |
 | `role: "control_transfer"`, `label: "P" \| "T" \| "I"` | Control Transfer (`§9.3.2.1`) | Đường liền mang **tam giác định hướng chứa mã `P`, `T`, `I`** (`isoLine=control_transfer`) | Kích hoạt / chuyển điều khiển chương trình trong Phụ lục **D** (`program-network`). |
 | `role: "communication_link"` | Communication Link (`§9.3.2.2`) | Đường gấp khúc tia chớp (`isoLine=communication_link`) | Truyền dữ liệu qua kênh viễn thông / mạng. |
@@ -124,13 +124,14 @@ python3 <skill-dir>/scripts/validate_iso5807.py output.drawio --diagram-type sys
 | Mã chẩn đoán | Mức độ | Nhóm (`category`) | Chuẩn / Điều khoản | Ý nghĩa kiểm tra |
 |---|---|---|---|---|
 | `E-ISO-EMPTY` | Error | `iso` | `ISO 5807:1985 §4–§8` | Từ chối tệp/trang `.drawio` rỗng hoặc chỉ có khung tiêu đề mà không có ký hiệu sơ đồ nào. |
-| `E-ISO-START` | Error | `iso` | `ISO 5807:1985 §4 / §5 / §9.4.2` | Kiểm tra điểm bắt đầu phù hợp loại sơ đồ (`Terminator` ở `§5`, dữ liệu/chứng từ ở `§4`, đơn vị xử lý ở `§7`). |
+| `E-ISO-SYMBOL-CHART` | Error | `iso` | `ISO 5807:1985 §11` | Từ chối ký hiệu không được phép dùng trong loại sơ đồ đang chọn (ví dụ dùng `card`/`database` trong `program-flowchart`, hoặc `loop_limit` trong `system-flowchart`). |
+| `E-ISO-START` | Error | `iso` | `ISO 5807:1985 §4 / §5 / §9.4.2` | Kiểm tra điểm bắt đầu phù hợp loại sơ đồ (suy chiều luồng thực tế từ `startArrow` và `endArrow`). |
 | `E-ISO-END` | Error | `iso` | `ISO 5807:1985 §4 / §5 / §9.4.2` | Kiểm tra điểm kết thúc phù hợp loại sơ đồ và cấm bước xử lý điều khiển bị cụt (`out=0`). |
 | `E-ISO-DECISION-ENTRY` | Error | `iso` | `ISO 5807:1985 §9.2.2.4` | Mỗi `Decision` chỉ được có **duy nhất 1 lối vào (`in=1`)**. |
 | `E-ISO-DECISION-LABEL` | Error | `iso` | `ISO 5807:1985 §9.2.2.4 / §10.3.1` | 100% nhánh ra khỏi `Decision` phải có nhãn điều kiện rõ ràng. |
-| `E-ISO-LOOP-PAIR` | Error | `iso` | `ISO 5807:1985 §9.2.2.6` | Kiểm tra khớp từng cặp mở–đóng `Loop Limit` theo đúng mã `loop_id` / dòng mã (cặp `L`–`M` bị từ chối dù cân bằng số lượng). |
+| `E-ISO-LOOP-PAIR` | Error | `iso` | `ISO 5807:1985 §9.2.2.6` | Kiểm tra khớp từng cặp mở–đóng `Loop Limit` theo mã `loop_id`, kiểm tra đường đi từ nút mở tới nút đóng (chặn ca đảo ngược `đóng → mở`) và chặn vòng lồng đóng sai thứ tự LIFO. |
 | `E-ISO-CONNECTOR-PAIR` | Error | `iso` | `ISO 5807:1985 §9.4.1 / §10.2.2` | Ghép cặp `Connector` theo mã, vai trò vào/ra và tham chiếu trang xuyên toàn bộ các trang `<diagram>`; báo rõ mã và trang thiếu đầu nối. |
-| `E-ISO-RESOURCES` | Error | `iso` | `ISO 5807:1985 §8` | Sơ đồ `system-resources` phải có cả đơn vị xử lý và đơn vị dữ liệu/lưu trữ. |
+| `E-ISO-RESOURCES` | Error | `iso` | `ISO 5807:1985 §8` | Sơ đồ `system-resources` phải có cả đơn vị xử lý và đơn vị dữ liệu/lưu trữ **liên kết với nhau** (từ chối cụm xử lý tách rời cụm dữ liệu). |
 | `W-DECISION-EXIT` | Warning | `iso` | `ISO 5807:1985 §9.2.2.4 / §10.3.1` | `Decision` có `< 2` nhánh ra. |
 | `W-ISO-STYLE-STRICT` | Warning | `iso` | `ISO 5807:1985 §9.4.2 / §10.1.2` | Cấm dùng `ellipse` tròn thay cho stadium `terminator`. |
 | `W-ISO-ORPHAN` | Warning | `iso` | `ISO 5807:1985 §9.3.1 / §10.2.1` | Nút cô lập hoàn toàn hoặc không đi tới được theo ngữ nghĩa từng loại sơ đồ. |

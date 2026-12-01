@@ -79,13 +79,19 @@ def infer_kind(style="", label="", props=None, profile="default"):
     if is_iso_hex:
         return "preparation"
     if profile == "iso5807" or "mxgraph.flowchart." in style_l:
+        m_sh = re.search(r"(?:^|;)\s*shape=([^;]*)", style_l)
+        exact_sh = m_sh.group(1).strip() if m_sh else ""
+        if exact_sh == "mxgraph.flowchart.database":
+            return "database"
+        if exact_sh == "mxgraph.flowchart.data":
+            return "data"
         iso_checks = [
             (("mxgraph.flowchart.terminator",), "terminator"),
             (("mxgraph.flowchart.decision", "rhombus"), "decision"),
-            (("parallelogram", "mxgraph.flowchart.data"), "data"),
+            (("cylinder", "database"), "database"),
+            (("parallelogram",), "data"),
             (("shape=process",), "predefined_process"),
             (("mxgraph.flowchart.document", "shape=document"), "document"),
-            (("cylinder", "database"), "database"),
             (("shape=hexagon",), "preparation"),
             (("trapezoid",), "manual_operation"),
             (("manualinput",), "manual_input"),

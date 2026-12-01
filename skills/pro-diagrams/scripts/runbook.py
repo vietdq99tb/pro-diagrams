@@ -195,7 +195,7 @@ def parse(path):
             ntype = "end" if outdeg[nid] == 0 and indeg[nid] > 0 else "start"
         elif "rhombus" in st_l or "mxgraph.flowchart.decision" in st_l:
             ntype = "decision"
-        elif "parallelogram" in st_l or "mxgraph.flowchart.data" in st_l or "manualinput" in st_l:
+        elif "parallelogram" in st_l or "shape=mxgraph.flowchart.data;" in st_l or st_l.endswith("shape=mxgraph.flowchart.data") or "manualinput" in st_l:
             ntype = "io"
         else:
             ntype = "process"
