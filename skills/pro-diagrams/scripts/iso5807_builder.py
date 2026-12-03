@@ -2293,7 +2293,9 @@ def _compile_page_element(spec, preset_name=None, page_index=1):
             iso_edge_meta += "isoLine=control_transfer;"
         elif role_s == "communication_link":
             iso_edge_meta += "isoLine=communication_link;"
-        elif role_s in ("data", "control"):
+        elif role_s == "alternative" or dash_part:
+            iso_edge_meta += "isoLine=dashed;"
+        if role_s in ("data", "control"):
             iso_edge_meta += f"isoFlowRole={role_s};"
         if eid in stem_edge_ids:
             iso_edge_meta += "isoStemBranch=1;"

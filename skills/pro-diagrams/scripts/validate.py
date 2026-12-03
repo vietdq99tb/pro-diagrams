@@ -129,6 +129,74 @@ def is_undirected_dashed_edge(style):
     return sa in ("", "none") and ea in ("", "none")
 
 
+def normalize_reversed_edge_style(style):
+    """Rewrite a reversed-arrow style (startArrow!=none, endArrow=none) to canonical forward direction.
+
+    When an edge's endpoints are flipped from (source, target) to (target, source)
+    to match semantic flow, swapping startArrow/endArrow (plus Fill/Size and
+    exit/entry anchor keys) ensures re-exporting to .drawio preserves direction.
+    """
+    st = style or ""
+    parts = [p for p in st.split(";") if p != ""]
+    kv = {}
+    order = []
+    for p in parts:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            kl = k.strip()
+            if kl not in kv:
+                order.append(kl)
+            kv[kl] = v.strip()
+        else:
+            if p not in kv:
+                order.append(p)
+            kv[p] = None
+
+    by_lower = {k.lower(): k for k in order if kv[k] is not None}
+
+    def _pop_ci(name):
+        k = by_lower.pop(name.lower(), None)
+        if k is not None:
+            val = kv.pop(k, None)
+            if k in order:
+                order.remove(k)
+            return val
+        return None
+
+    def _set_ci(name, val):
+        existing = by_lower.get(name.lower())
+        if existing is not None:
+            kv[existing] = val
+        else:
+            by_lower[name.lower()] = name
+            order.append(name)
+            kv[name] = val
+
+    sa = _pop_ci("startArrow") or "block"
+    sf = _pop_ci("startFill")
+    ss = _pop_ci("startSize")
+    _pop_ci("endArrow")
+    _pop_ci("endFill")
+    _pop_ci("endSize")
+
+    _set_ci("endArrow", sa)
+    if sf is not None:
+        _set_ci("endFill", sf)
+    if ss is not None:
+        _set_ci("endSize", ss)
+
+    for suffix in ("X", "Y", "Dx", "Dy"):
+        ex_v = _pop_ci(f"exit{suffix}")
+        en_v = _pop_ci(f"entry{suffix}")
+        if en_v is not None:
+            _set_ci(f"exit{suffix}", en_v)
+        if ex_v is not None:
+            _set_ci(f"entry{suffix}", ex_v)
+
+    rebuilt = ";".join(k if kv[k] is None else f"{k}={kv[k]}" for k in order)
+    return rebuilt + (";" if rebuilt and st.endswith(";") else "")
+
+
 def overlap(a, b):
     ax, ay, aw, ah = a
     bx, by, bw, bh = b

@@ -35,7 +35,13 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from validate import is_undirected_dashed_edge
+
+SKILL_DIR = os.path.dirname(_HERE)
 # Canonical hue (degrees) of each palette slot for unknown custom colors.
 SLOT_HUES = {"primary": 210, "success": 150, "warning": 40, "accent": 12,
              "danger": 0, "secondary": 200}
@@ -232,7 +238,7 @@ def main():
             if cell.get("edge") == "1":
                 kv = {"fontFamily": font["fontFamily"]}
                 cur_stroke = (get_key(style, "strokeColor") or "").lower()
-                is_annot_edge = ("dashed=1" in style and "endArrow=none" in style)
+                is_annot_edge = is_undirected_dashed_edge(style)
                 if is_annot_edge:
                     kv["strokeColor"] = target_ink_muted
                 elif cur_stroke in known_crit_strokes and target_edge_crit:

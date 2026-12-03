@@ -82,7 +82,7 @@ For Claude Desktop, Windows PowerShell, or offline ZIP import, download `pro-dia
 Run directly from a fresh clone using the bundled examples:
 
 ```bash
-# 1. Run all 45 unit, adversarial & ISO 5807:1985 Annex A-E regression tests (Python 3 stdlib only)
+# 1. Run all 49 unit, adversarial & ISO 5807:1985 Annex A-E regression tests (Python 3 stdlib only)
 PYTHONDONTWRITEBYTECODE=1 python3 -B -W error::ResourceWarning -m unittest discover -s skills/pro-diagrams/tests -v
 
 # 2. Compile the 4-lane ISO 5807 Swimlane SOP -> .drawio + .svg + interactive .html + SOP Runbook
@@ -113,7 +113,7 @@ pro-diagrams/
 ├── README.vi.md
 ├── LICENSE
 ├── .github/workflows/
-│   ├── ci.yml                    # Linux Python 3.11/3.12 (45 tests + examples/ diff) & Windows PowerShell .skill test
+│   ├── ci.yml                    # Linux Python 3.11/3.12 (49 tests + examples/ diff) & Windows PowerShell .skill test
 │   └── release.yml               # Automated GitHub Release packaging pro-diagrams.skill on v* tags
 ├── examples/
 │   ├── iso5807-payment-retry/    # Runnable ISO 5807 flowchart (spec.json + .drawio + .svg + .html)
@@ -128,7 +128,7 @@ pro-diagrams/
     ├── scripts/                  # 20 zero-dependency Python 3 stdlib scripts
     ├── styles/                   # JSON schema + 4 built-in presets
     ├── evals/                    # Benchmark prompt suite
-    └── tests/                    # 45 comprehensive unit, adversarial & Annex A–E regression tests
+    └── tests/                    # 49 comprehensive unit, adversarial & Annex A–E regression tests
 ```
 
 ---

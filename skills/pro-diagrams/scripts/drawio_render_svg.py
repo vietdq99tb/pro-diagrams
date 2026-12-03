@@ -729,7 +729,12 @@ def render_page_svg(page_el):
         marker_svg = ""
         consumed_label = False
         if iso_line == "control_transfer":
-            marker_svg, consumed_label = _control_transfer_svg(pts, lbl_txt, stroke, bg_esc, sw)
+            reversed_flow = (
+                bool(start_arrow) and start_arrow.lower() != "none"
+                and (not end_arrow or end_arrow.lower() == "none")
+            )
+            ct_pts = list(reversed(pts)) if reversed_flow else pts
+            marker_svg, consumed_label = _control_transfer_svg(ct_pts, lbl_txt, stroke, bg_esc, sw)
 
         line_attr = f' data-iso-line="{_esc_attr(iso_line)}"' if iso_line else ""
         svg_parts.append(

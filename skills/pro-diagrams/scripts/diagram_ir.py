@@ -29,7 +29,11 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from validate import is_undirected_dashed_edge, resolve_edge_flow
+from validate import (
+    is_undirected_dashed_edge,
+    normalize_reversed_edge_style,
+    resolve_edge_flow,
+)
 
 SCHEMA = "drawio-skill/diagram-ir/v1"
 DEFAULT_NODE_STYLE = (
@@ -405,6 +409,11 @@ def drawio_to_ir(path):
                 dst = cell_to_model.get(cell.get("target"), cell.get("target"))
                 if src and dst and src in used and dst in used:
                     fsrc, ftgt, is_bidi = resolve_edge_flow(est, src, dst)
+                    norm_style = (
+                        normalize_reversed_edge_style(est)
+                        if (fsrc != src and not is_bidi)
+                        else est
+                    )
                     props = (
                         _json_attr(holder, "data-properties")
                         or _json_attr(cell, "data-properties")
@@ -424,7 +433,7 @@ def drawio_to_ir(path):
                             "kind": holder.get("data-kind")
                             or cell.get("data-kind")
                             or "relation",
-                            "style": est or DEFAULT_EDGE_STYLE,
+                            "style": norm_style or DEFAULT_EDGE_STYLE,
                             "properties": props,
                             "page": page_name,
                         }

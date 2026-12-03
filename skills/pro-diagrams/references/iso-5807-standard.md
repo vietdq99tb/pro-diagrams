@@ -61,7 +61,7 @@ Khi dùng `scripts/iso5807_builder.py`, khai báo `"type"` theo đúng bảng sa
 | `bidirectional: true` *(hoặc `arrows: "both"`)* | Bidirectional Flowline (`§9.3.1` & `§10.2.1`) | Một đường duy nhất có **2 đầu mũi tên** (`startArrow=block;endArrow=block;`) | Quan hệ đọc/ghi tệp trực tiếp trong Lưu đồ hệ thống (**C**), Mạng chương trình (**D**) và Tài nguyên hệ thống (**E**). |
 | `role: "control_transfer"`, `label: "P" \| "T" \| "I"` | Control Transfer (`§9.3.2.1`) | Đường liền mang **tam giác định hướng chứa mã `P`, `T`, `I`** (`isoLine=control_transfer`) | Kích hoạt / chuyển điều khiển chương trình trong Phụ lục **D** (`program-network`). |
 | `role: "communication_link"` | Communication Link (`§9.3.2.2`) | Đường gấp khúc tia chớp (`isoLine=communication_link`) | Truyền dữ liệu qua kênh viễn thông / mạng. |
-| `role: "alternative"` *(hoặc `dashed: true`)* | Alternative / Dashed Path (`§9.3.2.3`) | Đường nét đứt (`dashed=1`) | Nhánh lựa chọn phụ hoặc mối liên hệ không thường trực. |
+| `role: "alternative"` *(hoặc `dashed: true`)* | Alternative / Dashed Path (`§9.3.2.3`) | Đường nét đứt có nhãn `isoLine=dashed` (`dashed=1;isoLine=dashed;`) | Nhánh lựa chọn phụ hoặc mối liên hệ không thường trực (kể cả khi `arrows: "none"`, luôn được giữ nguyên ở validator, Runbook, Mermaid, Explain và Diagram IR). |
 
 ### Cấu trúc Sơ Đồ Nhiều Trang (`"pages": [...]`) Với Connector Xuyên Trang (§10.2.2)
 

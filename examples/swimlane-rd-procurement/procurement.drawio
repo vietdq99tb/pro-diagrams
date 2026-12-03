@@ -165,7 +165,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e15" value="Kiểm định lại" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;endArrow=block;endFill=1;endSize=7;strokeColor=#9E2F2C;strokeWidth=1.5;dashed=1;fontFamily=Open Sans;fontSize=11;fontColor=#9E2F2C;labelBackgroundColor=#F8F6F2;" edge="1" parent="1" source="n_vendor_fix" target="n_tech_test">
+        <mxCell id="e15" value="Kiểm định lại" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;endArrow=block;endFill=1;endSize=7;strokeColor=#9E2F2C;strokeWidth=1.5;dashed=1;fontFamily=Open Sans;fontSize=11;fontColor=#9E2F2C;labelBackgroundColor=#F8F6F2;isoLine=dashed;" edge="1" parent="1" source="n_vendor_fix" target="n_tech_test">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="560" y="1930" />

@@ -1770,6 +1770,270 @@ class TestTrackAISO5807SwimlaneCPM(unittest.TestCase):
             self.assertFalse(rep_cross["iso_compliant"])
             self.assertIn("E-ISO-LOOP-PAIR", {d["code"] for d in rep_cross["diagnostics"]})
 
+    def test_v113_diagram_ir_roundtrip_preserves_arrows_start_direction(self):
+        spec = {
+            "kind": "program-flowchart",
+            "title": "Kiểm thử vòng khứ hồi .drawio -> IR -> .drawio với arrows=start",
+            "nodes": [
+                {"id": "start", "type": "terminator", "label": "Bắt đầu", "rank": 0},
+                {"id": "p1", "type": "process", "label": "Xử lý", "rank": 1},
+                {"id": "end", "type": "terminator", "label": "Kết thúc", "rank": 2},
+            ],
+            "edges": [
+                {"id": "e1", "from": "p1", "to": "start", "arrows": "start", "label": "Khởi chạy"},
+                {"id": "e2", "from": "end", "to": "p1", "arrows": "start", "label": "Hoàn tất"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            dp = os.path.join(tmp, "orig.drawio")
+            rt_dp = os.path.join(tmp, "roundtrip.drawio")
+            rb_html = os.path.join(tmp, "roundtrip_rb.html")
+            iso5807_builder.compile_spec_to_drawio(spec).write(dp, encoding="utf-8")
+
+            # Original passes ISO
+            rep_orig = validate_iso5807.build_structured_report(dp, strict=True, iso_only=True)
+            self.assertTrue(rep_orig["iso_compliant"], rep_orig["diagnostics"])
+
+            # .drawio -> Diagram IR -> .drawio MUST normalize startArrow/endArrow so arrows never double-flip
+            ir = diagram_ir.drawio_to_ir(dp)
+            self.assertEqual([(e["source"], e["target"]) for e in ir["edges"]], [("start", "p1"), ("p1", "end")])
+            for e in ir["edges"]:
+                st_l = e["style"].lower()
+                self.assertNotIn("startarrow=block", st_l)
+                self.assertIn("endarrow=block", st_l)
+
+            diagram_ir.write_drawio(ir, rt_dp)
+            rep_rt = validate_iso5807.build_structured_report(rt_dp, strict=True, iso_only=True)
+            self.assertTrue(rep_rt["iso_compliant"], f"Roundtrip .drawio failed ISO: {rep_rt['diagnostics']}")
+            self.assertEqual(rep_rt["errors"], 0)
+
+            # Re-importing & downstream exports (Runbook, Mermaid, Explain) must preserve Bắt đầu -> Xử lý -> Kết thúc
+            ir2 = diagram_ir.drawio_to_ir(rt_dp)
+            self.assertEqual([(e["source"], e["target"]) for e in ir2["edges"]], [("start", "p1"), ("p1", "end")])
+
+            r_rb = _run_script("runbook.py", [rt_dp, "-o", rb_html], cwd=tmp)
+            self.assertEqual(r_rb.returncode, 0, r_rb.stderr)
+            with open(rb_html, encoding="utf-8") as fh:
+                rb_data = json.loads(re.search(r"const DATA=(\{.*?\});", fh.read()).group(1))
+            self.assertEqual(rb_data["start"], "start")
+            self.assertEqual([e["target"] for e in rb_data["edges"]["start"]], ["p1"])
+            self.assertEqual([e["target"] for e in rb_data["edges"]["p1"]], ["end"])
+
+            r_ex = _run_script("explain.py", [rt_dp], cwd=tmp)
+            self.assertIn("- Bắt đầu —Khởi chạy→ Xử lý", r_ex.stdout)
+            self.assertIn("- Xử lý —Hoàn tất→ Kết thúc", r_ex.stdout)
+
+    def test_v113_runbook_multipage_duplicate_node_ids_and_cross_page_connectors(self):
+        spec = {
+            "kind": "program-flowchart",
+            "pages": [
+                {
+                    "page_name": "Trang 1",
+                    "title": "Quy trình 2 trang — Trang 1",
+                    "nodes": [
+                        {"id": "start", "type": "terminator", "label": "Bắt đầu"},
+                        {"id": "work", "type": "process", "label": "Tiếp nhận hồ sơ"},
+                        {"id": "c_out", "type": "on_page_connector", "label": "λ1", "ref_page": "Trang 2"},
+                    ],
+                    "edges": [
+                        {"from": "start", "to": "work"},
+                        {"from": "work", "to": "c_out"},
+                    ],
+                },
+                {
+                    "page_name": "Trang 2",
+                    "title": "Quy trình 2 trang — Trang 2",
+                    "nodes": [
+                        {"id": "c_in", "type": "on_page_connector", "label": "λ1", "ref_page": "Trang 1"},
+                        {"id": "work", "type": "process", "label": "Duyệt hồ sơ"},
+                        {"id": "end", "type": "terminator", "label": "Kết thúc"},
+                    ],
+                    "edges": [
+                        {"from": "c_in", "to": "work"},
+                        {"from": "work", "to": "end"},
+                    ],
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            dp = os.path.join(tmp, "dup_ids_2pages.drawio")
+            rb_html = os.path.join(tmp, "dup_ids_runbook.html")
+            iso5807_builder.compile_spec_to_drawio(spec).write(dp, encoding="utf-8")
+
+            rep = validate_iso5807.build_structured_report(dp, strict=True)
+            self.assertTrue(rep["iso_compliant"] and rep["passed"], rep["diagnostics"])
+
+            r_rb = _run_script("runbook.py", [dp, "-o", rb_html], cwd=tmp)
+            self.assertEqual(r_rb.returncode, 0, r_rb.stderr)
+            with open(rb_html, encoding="utf-8") as fh:
+                rb_data = json.loads(re.search(r"const DATA=(\{.*?\});", fh.read()).group(1))
+
+            # Both "Tiếp nhận hồ sơ" and "Duyệt hồ sơ" MUST survive, connectors bridged, zero self-loops
+            self.assertEqual(len(rb_data["nodes"]), 4, rb_data["nodes"])
+            walk_labels = []
+            cur = rb_data["start"]
+            seen = set()
+            while cur and cur not in seen:
+                seen.add(cur)
+                walk_labels.append(rb_data["nodes"][cur]["label"])
+                outs = rb_data["edges"].get(cur, [])
+                if not outs:
+                    break
+                self.assertEqual(len(outs), 1, f"Unexpected branch at {cur}: {outs}")
+                nxt = outs[0]["target"]
+                self.assertNotEqual(nxt, cur, f"Self-loop detected at {cur} ({rb_data['nodes'][cur]['label']})")
+                cur = nxt
+            self.assertEqual(
+                walk_labels,
+                ["Bắt đầu", "Tiếp nhận hồ sơ", "Duyệt hồ sơ", "Kết thúc"],
+                f"Unexpected runbook walk sequence: {walk_labels}",
+            )
+            self.assertEqual(rb_data["nodes"][rb_data["start"]]["type"], "start")
+            self.assertEqual(rb_data["nodes"][cur]["type"], "end")
+
+    def test_v113_alternative_dashed_edge_with_arrows_none_preserved_everywhere(self):
+        spec = {
+            "kind": "program-flowchart",
+            "title": "Nhánh nét đứt alternative với arrows=none",
+            "nodes": [
+                {"id": "s", "type": "terminator", "label": "Bắt đầu"},
+                {"id": "d1", "type": "decision", "label": "Dùng đường phụ?"},
+                {"id": "p_alt", "type": "process", "label": "Xử lý nhánh thay thế"},
+                {"id": "p_main", "type": "process", "label": "Xử lý nhánh chính"},
+                {"id": "e", "type": "terminator", "label": "Kết thúc"},
+                {"id": "note1", "type": "annotation", "attach_to": "p_main", "label": "Chú thích không phải luồng"},
+            ],
+            "edges": [
+                {"id": "e0", "from": "s", "to": "d1"},
+                {"id": "e_alt", "from": "d1", "to": "p_alt", "label": "Có", "role": "alternative", "arrows": "none"},
+                {"id": "e_main", "from": "d1", "to": "p_main", "label": "Không"},
+                {"id": "e2", "from": "p_alt", "to": "e"},
+                {"id": "e3", "from": "p_main", "to": "e"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            dp = os.path.join(tmp, "alt_none.drawio")
+            rb_html = os.path.join(tmp, "alt_none_rb.html")
+            dark_dp = os.path.join(tmp, "alt_none_dark.drawio")
+            iso5807_builder.compile_spec_to_drawio(spec).write(dp, encoding="utf-8")
+
+            # Verify isoLine=dashed metadata is present on e_alt and absent on annotation edge
+            tree = ET.parse(dp)
+            cells_by_id = {c.get("id"): c for c in tree.getroot().iter("mxCell") if c.get("id")}
+            self.assertIn("isoLine=dashed;", cells_by_id["e_alt"].get("style", ""))
+            annot_edges = [c for cid, c in cells_by_id.items() if cid.startswith("annot_edge_")]
+            self.assertEqual(len(annot_edges), 1)
+            self.assertNotIn("isoLine=", annot_edges[0].get("style", ""))
+
+            # 1. Validator MUST keep e_alt (no W-ISO-ORPHAN on p_alt, no W-DECISION-EXIT on d1)
+            rep = validate_iso5807.build_structured_report(dp, strict=True)
+            self.assertTrue(rep["iso_compliant"] and rep["passed"], rep["diagnostics"])
+
+            # 2. Runbook MUST preserve "Có" -> p_alt and still exclude note1
+            r_rb = _run_script("runbook.py", [dp, "-o", rb_html], cwd=tmp)
+            self.assertEqual(r_rb.returncode, 0, r_rb.stderr)
+            with open(rb_html, encoding="utf-8") as fh:
+                rb_data = json.loads(re.search(r"const DATA=(\{.*?\});", fh.read()).group(1))
+            self.assertNotIn("note1", rb_data["nodes"])
+            d1_edges = {(e["target"], e["label"]) for e in rb_data["edges"]["d1"]}
+            self.assertIn(("p_alt", "Có"), d1_edges)
+            self.assertIn(("p_main", "Không"), d1_edges)
+
+            # 3. Mermaid MUST preserve the dashed "Có" branch and exclude note1
+            r_mm = _run_script("drawio2mermaid.py", [dp], cwd=tmp)
+            self.assertEqual(r_mm.returncode, 0, r_mm.stderr)
+            self.assertIn('-.->|"Có"|', r_mm.stdout)
+            self.assertNotIn("Chú thích không phải luồng", r_mm.stdout)
+
+            # 4. Explain & Diagram IR MUST preserve "Có" -> p_alt and exclude annotation edge
+            r_ex = _run_script("explain.py", [dp], cwd=tmp)
+            self.assertIn("- Dùng đường phụ? —Có→ Xử lý nhánh thay thế", r_ex.stdout)
+            ir = diagram_ir.drawio_to_ir(dp)
+            self.assertIn(("d1", "p_alt"), {(e["source"], e["target"]) for e in ir["edges"]})
+
+            # 5. Restyle dark preserves flow stroke (not muted annotation ink) on e_alt
+            r_re = _run_script("restyle.py", [dp, "--preset", "tech-warm-dark", "-o", dark_dp], cwd=tmp)
+            self.assertEqual(r_re.returncode, 0, r_re.stderr)
+            dark_cells = {c.get("id"): c for c in ET.parse(dark_dp).getroot().iter("mxCell") if c.get("id")}
+            e_alt_stroke = re.search(r"strokeColor=([^;]+)", dark_cells["e_alt"].get("style", "")).group(1).lower()
+            annot_stroke = re.search(r"strokeColor=([^;]+)", dark_cells[annot_edges[0].get("id")].get("style", "")).group(1).lower()
+            self.assertNotEqual(e_alt_stroke, annot_stroke)
+
+    def test_v113_control_transfer_svg_triangle_aligns_with_arrows_start(self):
+        def _poly_dir(points_str):
+            pts = [tuple(float(v) for v in pair.split(",")) for pair in points_str.strip().split()]
+            tip = pts[0]
+            base_mid = ((pts[1][0] + pts[2][0]) / 2.0, (pts[1][1] + pts[2][1]) / 2.0)
+            vx, vy = tip[0] - base_mid[0], tip[1] - base_mid[1]
+            mag = (vx * vx + vy * vy) ** 0.5
+            return (vx / mag, vy / mag)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Straight-segment Control Transfer with arrows="start" (flow p2 -> p1):
+            #    Both arrow-start and the Control Transfer triangle MUST point in the exact same direction (dot > 0.99).
+            for direction in ("TB", "LR"):
+                spec = {
+                    "kind": "program-network",
+                    "direction": direction,
+                    "title": f"Control Transfer straight arrows=start ({direction})",
+                    "nodes": [
+                        {"id": "p1", "type": "process", "label": "Chương trình A", "rank": 0},
+                        {"id": "p2", "type": "process", "label": "Chương trình B", "rank": 1},
+                    ],
+                    "edges": [
+                        {"id": "ct1", "from": "p1", "to": "p2", "role": "control_transfer", "label": "P", "arrows": "start"},
+                    ],
+                }
+                dp = os.path.join(tmp, f"ct_straight_{direction}.drawio")
+                svgp = os.path.join(tmp, f"ct_straight_{direction}.svg")
+                iso5807_builder.compile_spec_to_drawio(spec).write(dp, encoding="utf-8")
+
+                rep = validate_iso5807.build_structured_report(dp, strict=True, iso_only=True)
+                self.assertTrue(rep["iso_compliant"], rep["diagnostics"])
+
+                r_svg = _run_script("drawio_render_svg.py", [dp, "-o", svgp], cwd=tmp)
+                self.assertEqual(r_svg.returncode, 0, r_svg.stderr)
+
+                svg_root = ET.parse(svgp).getroot()
+                ct_g = next(el for el in svg_root.iter() if el.get("data-cell-id") == "ct1")
+                arrow_poly = next(el for el in ct_g.iter() if el.tag.endswith("polygon") and el.get("class") == "arrow-start")
+                tri_g = next(el for el in ct_g.iter() if el.get("class") == "control-transfer-marker")
+                tri_poly = next(el for el in tri_g.iter() if el.tag.endswith("polygon"))
+
+                va = _poly_dir(arrow_poly.get("points"))
+                vt = _poly_dir(tri_poly.get("points"))
+                dot = va[0] * vt[0] + va[1] * vt[1]
+                self.assertGreater(
+                    dot, 0.99,
+                    f"{direction}: straight control-transfer triangle {vt} disagrees with arrow-start {va} (dot={dot:.3f})",
+                )
+
+            # 2. Multi-segment U-corridor Control Transfer with arrows="start" (flow p1 top -> p2 bottom):
+            #    Longest segment runs vertically DOWN the outer corridor -> triangle MUST point downward (0, +1).
+            corridor_spec = {
+                "kind": "program-network",
+                "direction": "TB",
+                "nodes": [
+                    {"id": "p1", "type": "process", "label": "Chương trình A", "rank": 0},
+                    {"id": "p2", "type": "process", "label": "Chương trình B", "rank": 1},
+                ],
+                "edges": [
+                    {"id": "ct_u", "from": "p2", "to": "p1", "role": "control_transfer", "label": "T", "arrows": "start"},
+                ],
+            }
+            cdp = os.path.join(tmp, "ct_corridor.drawio")
+            csvg = os.path.join(tmp, "ct_corridor.svg")
+            iso5807_builder.compile_spec_to_drawio(corridor_spec).write(cdp, encoding="utf-8")
+            self.assertEqual(_run_script("drawio_render_svg.py", [cdp, "-o", csvg], cwd=tmp).returncode, 0)
+            croot = ET.parse(csvg).getroot()
+            ct_u_g = next(el for el in croot.iter() if el.get("data-cell-id") == "ct_u")
+            tri_u = next(
+                el for el in next(g for g in ct_u_g.iter() if g.get("class") == "control-transfer-marker").iter()
+                if el.tag.endswith("polygon")
+            )
+            vt_u = _poly_dir(tri_u.get("points"))
+            self.assertGreater(vt_u[1], 0.99, f"Corridor triangle should point downward (+y) along p1->p2, got {vt_u}")
+
 
 class TestTrackARepurposeViewerRunbookAndRender(unittest.TestCase):
     """Covers all remaining Track A scripts: relabel, restyle, runbook, drawiohtml,

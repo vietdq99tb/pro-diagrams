@@ -147,10 +147,12 @@ def page_to_mermaid(page, direction):
         if s in sid and t in sid:
             fsrc, ftgt, is_bidi = resolve_edge_flow(est, s, t)
             lbl = clean(c.get("value"))
+            is_dashed = "dashed=1" in est.lower()
             if is_bidi:
-                arrow = f'<-->|"{esc(lbl)}"|' if lbl else "<-->"
+                base_arr = "<-.->" if is_dashed else "<-->"
             else:
-                arrow = f'-->|"{esc(lbl)}"|' if lbl else "-->"
+                base_arr = "-.->" if is_dashed else "-->"
+            arrow = f'{base_arr}|"{esc(lbl)}"|' if lbl else base_arr
             lines.append(f"    {sid[fsrc]} {arrow} {sid[ftgt]}")
     return "\n".join(lines)
 

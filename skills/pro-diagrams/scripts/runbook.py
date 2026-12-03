@@ -70,76 +70,95 @@ def parse(path):
     except (ET.ParseError, OSError) as exc:
         sys.exit(f"error: cannot parse {path}: {exc}")
     pages = tree.getroot().findall("diagram") or [tree.getroot()]
-    cells, labels = [], {}
-    for page in pages:
+    valid_pages = []
+    for p_idx, page in enumerate(pages):
         model = page.find("mxGraphModel")
         root = model.find("root") if model is not None else None
         if root is None:
             if (page.text or "").strip():
                 sys.stderr.write(f"warning: {path}: a page is compressed, skipped\n")
             continue
+        valid_pages.append((p_idx, page.get("name") or f"Page {p_idx + 1}", root))
+
+    multi_page = len(valid_pages) > 1
+
+    def _scope(p_idx, raw_id):
+        if not raw_id:
+            return raw_id
+        return f"p{p_idx + 1}::{raw_id}" if multi_page else raw_id
+
+    labels = {}
+    order, styles, node_lanes, raw_edges = [], {}, {}, []
+    seen_order = set()
+
+    for p_idx, _pname, root in valid_pages:
+        page_cells = []
+        page_labels = {}
         for child in root:
             if child.tag == "mxCell":
-                cells.append(child)
-                labels[child.get("id")] = _clean_label(child.get("value") or "")
+                cid = child.get("id")
+                page_cells.append((cid, child))
+                page_labels[cid] = _clean_label(child.get("value") or "")
             elif child.tag in ("UserObject", "object"):
                 inner = child.find("mxCell")
                 if inner is not None:
-                    inner.set("id", child.get("id", ""))
-                    cells.append(inner)
-                    labels[child.get("id")] = _clean_label(
+                    cid = child.get("id") or inner.get("id") or ""
+                    page_cells.append((cid, inner))
+                    page_labels[cid] = _clean_label(
                         child.get("label") or child.get("value") or inner.get("value") or ""
                     )
 
-    # Collect child edgeLabel values attached to parent edges
-    child_edge_labels = {}
-    swimlane_names = {}
-    for c in cells:
-        cid = c.get("id")
-        st = c.get("style") or ""
-        g = c.find("mxGeometry")
-        if "edgeLabel" in st or (g is not None and g.get("relative") == "1" and c.get("vertex") == "1"):
-            pid = c.get("parent")
-            if pid and labels.get(cid):
-                child_edge_labels[pid] = labels[cid]
-        elif c.get("vertex") == "1" and "swimlane" in st and cid:
-            swimlane_names[cid] = labels.get(cid, "")
-
-    parents = {c.get("parent") for c in cells}             # ids that have children
-    order, styles, node_lanes, raw_edges = [], {}, {}, []
-    for c in cells:
-        cid = c.get("id")
-        if not cid or cid in ("0", "1"):
-            continue
-        style = c.get("style") or ""
-        if c.get("edge") == "1":
-            if is_undirected_dashed_edge(style):
-                continue
-            s, t = c.get("source"), c.get("target")
-            if s and t:
-                fsrc, ftgt, is_bidi = resolve_edge_flow(style, s, t)
-                elbl = labels.get(cid, "") or child_edge_labels.get(cid, "")
-                raw_edges.append({"source": fsrc, "target": ftgt, "label": elbl})
-                if is_bidi:
-                    raw_edges.append({"source": ftgt, "target": fsrc, "label": elbl})
-        elif c.get("vertex") == "1" and cid not in parents:  # leaf vertices only
-            if "edgeLabel" in style:
-                continue
+        # Collect page-local edgeLabel children, swimlane names, and parent ids
+        child_edge_labels = {}
+        swimlane_names = {}
+        page_parents = {c.get("parent") for _, c in page_cells}
+        for cid, c in page_cells:
+            st = c.get("style") or ""
             g = c.find("mxGeometry")
-            if g is not None and g.get("relative") == "1":  # edge-label child
+            if "edgeLabel" in st or (g is not None and g.get("relative") == "1" and c.get("vertex") == "1"):
+                pid = c.get("parent")
+                if pid and page_labels.get(cid):
+                    child_edge_labels[pid] = page_labels[cid]
+            elif c.get("vertex") == "1" and "swimlane" in st and cid:
+                swimlane_names[cid] = page_labels.get(cid, "")
+
+        for cid, c in page_cells:
+            if not cid or cid in ("0", "1"):
                 continue
-            if _is_chrome_or_annotation(cid, style):
-                continue
-            order.append(cid)
-            styles[cid] = style
-            pid = c.get("parent")
-            if pid in swimlane_names and swimlane_names[pid]:
-                node_lanes[cid] = swimlane_names[pid]
+            style = c.get("style") or ""
+            if c.get("edge") == "1":
+                if is_undirected_dashed_edge(style):
+                    continue
+                s, t = c.get("source"), c.get("target")
+                if s and t:
+                    fsrc, ftgt, is_bidi = resolve_edge_flow(style, s, t)
+                    elbl = page_labels.get(cid, "") or child_edge_labels.get(cid, "")
+                    sc_src, sc_tgt = _scope(p_idx, fsrc), _scope(p_idx, ftgt)
+                    raw_edges.append({"source": sc_src, "target": sc_tgt, "label": elbl})
+                    if is_bidi:
+                        raw_edges.append({"source": sc_tgt, "target": sc_src, "label": elbl})
+            elif c.get("vertex") == "1" and cid not in page_parents:  # leaf vertices only
+                if "edgeLabel" in style:
+                    continue
+                g = c.find("mxGeometry")
+                if g is not None and g.get("relative") == "1":  # edge-label child
+                    continue
+                if _is_chrome_or_annotation(cid, style):
+                    continue
+                scid = _scope(p_idx, cid)
+                if scid not in seen_order:
+                    seen_order.add(scid)
+                    order.append(scid)
+                labels[scid] = page_labels.get(cid, "")
+                styles[scid] = style
+                pid = c.get("parent")
+                if pid in swimlane_names and swimlane_names[pid]:
+                    node_lanes[scid] = swimlane_names[pid]
 
     valid_ids = set(order)
     edges = [e for e in raw_edges if e["source"] in valid_ids and e["target"] in valid_ids]
 
-    # Bridge paired on-page connectors (e.g., A(in) -> A(out)) transparently
+    # Bridge paired on-page / cross-page connectors (e.g., A(in) -> A(out) or λ1 across pages) transparently
     indeg_pre = {i: 0 for i in order}
     out_by_node = {i: [] for i in order}
     for e in edges:
@@ -148,12 +167,13 @@ def parse(path):
 
     conn_by_code = {}
     for nid in order:
-        if "on-page_reference" in styles[nid].lower():
-            code = labels.get(nid, "").strip().upper()
+        st_l = styles[nid].lower()
+        if "on-page_reference" in st_l or "offpageconnector" in st_l or "off-page_reference" in st_l:
+            code = labels.get(nid, "").strip().casefold()
             if code:
                 conn_by_code.setdefault(code, []).append(nid)
 
-    bridged_in = {}      # entry_conn_id -> list of outgoing edges from paired exit_conn
+    bridged_in = {}      # exit_conn_id (in>=1, out=0) -> list of outgoing edges from paired entry_conn
     removed_conns = set()
     for code, nids in conn_by_code.items():
         entries = [n for n in nids if indeg_pre[n] >= 1 and len(out_by_node[n]) == 0]
@@ -167,16 +187,26 @@ def parse(path):
             removed_conns.add(ex_id)
 
     if removed_conns:
+        def _resolve_bridged_targets(tgt_id, base_lbl, seen):
+            if tgt_id not in bridged_in or tgt_id in seen:
+                return [(tgt_id, base_lbl)]
+            seen = seen | {tgt_id}
+            resolved = []
+            for ex_e in bridged_in[tgt_id]:
+                lbl_merged = base_lbl or ex_e["label"]
+                resolved.extend(_resolve_bridged_targets(ex_e["target"], lbl_merged, seen))
+            return resolved
+
         new_edges = []
         for e in edges:
             if e["source"] in removed_conns:
                 continue
             if e["target"] in bridged_in:
-                for ex_e in bridged_in[e["target"]]:
+                for final_tgt, final_lbl in _resolve_bridged_targets(e["target"], e["label"], frozenset()):
                     new_edges.append({
                         "source": e["source"],
-                        "target": ex_e["target"],
-                        "label": e["label"] or ex_e["label"],
+                        "target": final_tgt,
+                        "label": final_lbl,
                     })
             else:
                 new_edges.append(e)
